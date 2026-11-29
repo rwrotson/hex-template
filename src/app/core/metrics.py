@@ -19,10 +19,10 @@ HTTP_IN_PROGRESS: Final[Gauge] = Gauge(
     "app_http_requests_in_progress",
     "HTTP requests currently being handled",
 )
-STORAGE_AVAILABLE: Final[Gauge] = Gauge(
-    "app_storage_available",
-    "Whether a configured storage backend passed its latest readiness probe",
-    ["backend"],
+DEPENDENCY_AVAILABLE: Final[Gauge] = Gauge(
+    "app_dependency_available",
+    "Whether a configured dependency passed its latest readiness check",
+    ["dependency"],
 )
 DATABASE_OPERATIONS: Final[Counter] = Counter(
     "app_database_operations_total",

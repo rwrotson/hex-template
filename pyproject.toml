@@ -1,15 +1,15 @@
 # PROJECT ----------------------------------------------------------------------
 [project]
-name = "fastapi-app"
+name = "hex-app"
 version = "0.1.0"
-description = "Production-ready FastAPI application template"
+description = "Hexagonal FastAPI service template with dependency injection and optional components"
 authors = [{ name = "Igor Lashkov", email = "rwrotson@yandex.ru" }]
 maintainers = []
 license = "MIT"
 license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.14"
-keywords = ["fastapi", "template", "api", "uv", "docker"]
+keywords = ["fastapi", "template", "hexagonal", "dishka", "api", "uv", "docker"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Framework :: FastAPI",
@@ -29,31 +29,13 @@ dependencies = [
     "opentelemetry-sdk>=1.45.1",
     "opentelemetry-exporter-otlp-proto-http>=1.45.1",
     "opentelemetry-instrumentation-fastapi>=0.66b2",
+    "dishka>=1.10.1",
 ]
 
 [project.urls]
-Repository = "https://github.com/rwrotson/fastapi-template"
-Documentation = "https://rwrotson.github.io/fastapi-template"
-Changelog = "https://github.com/rwrotson/fastapi-template/blob/main/CHANGELOG.md"
-
-[project.optional-dependencies]
-postgres-raw = [
-    "psycopg[binary,pool]>=3.3.6",
-]
-postgres-orm = [
-    "sqlalchemy[asyncio]>=2.1.4",
-    "psycopg[binary]>=3.3.6",
-    "alembic>=1.20.0",
-]
-clickhouse = [
-    "clickhouse-connect[async]>=1.10.0",
-]
-mongodb = [
-    "pymongo>=4.18.3",
-]
-redis = [
-    "redis>=8.1.0",
-]
+Repository = "https://github.com/rwrotson/hex-template"
+Documentation = "https://rwrotson.github.io/hex-template"
+Changelog = "https://github.com/rwrotson/hex-template/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
@@ -71,6 +53,7 @@ dev = [
     "pytest-timeout>=2.4.0",
     "pytest-xdist>=3.8.0",
     "ruff>=0.16.10",
+    "grimp>=3.17",
 ]
 docs = [
     "mkdocs-gen-files>=0.6.1",
@@ -133,7 +116,7 @@ fail_under = 95
 python_version = "3.14"
 mypy_path = "src"
 explicit_package_bases = true
-files = ["src", "tests", "migrations", "docs"]
+files = ["src", "tests", "docs"]
 exclude_gitignore = true
 strict = true
 disallow_any_unimported = true
@@ -217,7 +200,6 @@ select = [
     "D102",
     "D103"
 ]
-"migrations/**" = ["ERA"]
 "docs/**" = ["T20"]
 # Banned-API ownership: only these places may use the APIs banned below.
 "src/app/config/**" = ["TID251"]
@@ -266,90 +248,131 @@ root_package = "app"
 include_external_packages = true
 
 [[tool.importlinter.contracts]]
-name = "Services stay independent of transport, storage and configuration"
+name = "Domain depends only on the standard library"
 type = "forbidden"
-source_modules = ["app.services"]
+source_modules = ["app.domain"]
 forbidden_modules = [
+    "app.application",
+    "app.adapters",
+    "app.bootstrap",
+    "app.config",
+    "app.core",
     "fastapi",
     "starlette",
+    "pydantic",
     "pydantic_settings",
-    "sqlalchemy",
-    "psycopg",
-    "psycopg_pool",
-    "redis",
-    "pymongo",
-    "clickhouse_connect",
-    "app.api",
-    "app.infra",
-    "app.core",
-    "app.config",
+    "dishka",
+    "structlog",
+    "prometheus_client",
+    "opentelemetry",
+    "uvicorn",
 ]
 
 [[tool.importlinter.contracts]]
-name = "Infrastructure does not depend on HTTP"
+name = "Application depends only on the domain"
 type = "forbidden"
-source_modules = ["app.infra"]
-forbidden_modules = ["fastapi", "starlette", "app.api"]
+source_modules = ["app.application"]
+forbidden_modules = [
+    "app.adapters",
+    "app.bootstrap",
+    "app.config",
+    "app.core",
+    "fastapi",
+    "starlette",
+    "pydantic",
+    "pydantic_settings",
+    "dishka",
+    "structlog",
+    "prometheus_client",
+    "opentelemetry",
+    "uvicorn",
+]
 
 [[tool.importlinter.contracts]]
-name = "Configuration has no application dependencies"
+name = "Configuration and operational support do not depend on business or adapter code"
 type = "forbidden"
-source_modules = ["app.config"]
-forbidden_modules = ["app.api", "app.infra", "app.services", "app.core"]
+source_modules = ["app.config", "app.core"]
+forbidden_modules = [
+    "app.domain",
+    "app.application",
+    "app.adapters",
+    "app.bootstrap",
+]
 
 [[tool.importlinter.contracts]]
-name = "Operational support does not depend on business or HTTP layers"
+name = "Configuration and operational support do not depend on HTTP or dependency injection"
 type = "forbidden"
-source_modules = ["app.core"]
-forbidden_modules = ["app.api", "app.services", "app.infra"]
+source_modules = ["app.config", "app.core"]
+forbidden_modules = ["fastapi", "starlette", "dishka"]
 
 [[tool.importlinter.contracts]]
 name = "Application layers"
 type = "layers"
 containers = ["app"]
-layers = ["main", "api", "container", "infra", "services | core | config"]
+layers = ["bootstrap", "adapters", "application", "domain", "config | core"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-name = "Service modules layers"
+name = "Inbound and outbound adapters are independent"
 type = "layers"
-containers = ["app.services"]
-layers = ["notes | greeting", "errors"]
+containers = ["app.adapters"]
+layers = ["inbound | outbound"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-name = "API modules layers"
+name = "HTTP adapter modules layers"
 type = "layers"
-containers = ["app.api"]
-layers = ["v1 | health", "dependencies | errors"]
+containers = ["app.adapters.inbound.http"]
+layers = ["todos", "errors | health | middleware | pagination", "auth | problems"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-name = "API dependency providers layers"
+name = "HTTP todo routers are independent"
 type = "layers"
-containers = ["app.api.dependencies"]
-layers = ["config | notes", "storage", "container"]
+containers = ["app.adapters.inbound.http.todos"]
+layers = ["rest | summaries"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-name = "API v1 routers are independent"
+name = "In-memory adapters are independent"
 type = "layers"
-containers = ["app.api.v1"]
-layers = ["auth | examples | notes"]
+containers = ["app.adapters.outbound.memory"]
+layers = ["cache | jobs | todos"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-name = "Operational support modules layers"
+name = "Application modules layers"
+type = "layers"
+containers = ["app.application"]
+layers = ["todos", "errors | ports"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Application todo modules layers"
+type = "layers"
+containers = ["app.application.todos"]
+layers = ["use_cases", "ports"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Domain modules layers"
+type = "layers"
+containers = ["app.domain"]
+layers = ["todos", "errors"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Bootstrap modules layers"
+type = "layers"
+containers = ["app.bootstrap"]
+layers = ["http", "ioc", "readiness"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Operational support modules are independent"
 type = "layers"
 containers = ["app.core"]
-layers = ["middleware", "logging | metrics | problems | telemetry"]
-exhaustive = true
-
-[[tool.importlinter.contracts]]
-name = "Storage modules layers"
-type = "layers"
-containers = ["app.infra.storage"]
-layers = ["clickhouse | mongodb | notes | postgres_orm | postgres_raw | redis", "base | models"]
+layers = ["logging | metrics | telemetry"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -357,17 +380,12 @@ name = "Transitive dependencies are not imported directly"
 type = "forbidden"
 source_modules = ["app"]
 forbidden_modules = [
-    "aiohappyeyeballs",
-    "aiohttp",
-    "aiosignal",
     "annotated_doc",
     "annotated_types",
     "anyio",
     "argcomplete",
     "asgiref",
     "ast_serialize",
-    "attr",
-    "attrs",
     "babel",
     "backrefs",
     "certifi",
@@ -381,16 +399,12 @@ forbidden_modules = [
     "decli",
     "deprecated",
     "distlib",
-    "dns",
     "dotenv",
     "execnet",
     "filelock",
-    "frozenlist",
     "ghp_import",
     "google",
-    "greenlet",
     "griffe",
-    "grimp",
     "h11",
     "htmlmin",
     "httpcore2",
@@ -400,18 +414,16 @@ forbidden_modules = [
     "jinja2",
     "jsmin",
     "librt",
-    "lz4",
-    "mako",
     "markdown",
     "markdown_it",
     "markupsafe",
+    "materialx",
     "mdurl",
     "mergedeep",
     "mkdocs",
     "mkdocs_autorefs",
     "mkdocs_get_deps",
     "mkdocstrings_handlers",
-    "multidict",
     "mypy_extensions",
     "nodeenv",
     "packaging",
@@ -421,7 +433,6 @@ forbidden_modules = [
     "platformdirs",
     "pluggy",
     "prompt_toolkit",
-    "propcache",
     "pydantic_core",
     "pygments",
     "pymdownx",
@@ -442,7 +453,6 @@ forbidden_modules = [
     "wrapt",
     "yaml",
     "yaml_env_tag",
-    "yarl",
 ]
 # Direct dependencies import them internally.
 allow_indirect_imports = true
@@ -450,7 +460,7 @@ allow_indirect_imports = true
 
 # POETHEPOET -------------------------------------------------------------------
 [tool.poe.tasks]
-serve = "uvicorn app.main:create_app --factory --reload --no-access-log"
+serve = "uvicorn app.bootstrap.http:create_app --factory --reload --no-access-log"
 fmt = "ruff format ."
 fmt-check = "ruff format --check ."
 lint = "ruff check ."
@@ -458,14 +468,9 @@ lint-imports = "lint-imports"
 typecheck = "mypy"
 test = "pytest --cov"
 test-fast = "pytest"
-migrate = "alembic upgrade head"
 docs = "properdocs serve"
 quick = ["lint", "lint-imports", "typecheck"]
 check = ["fmt-check", "lint", "lint-imports", "typecheck", "test"]
-
-[tool.poe.tasks.test-live]
-cmd = "pytest tests/integration --live -n 0 -p no:randomly"
-envfile = { optional = [".env"] }
 
 [tool.poe.tasks.audit]
 shell = """

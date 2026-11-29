@@ -10,18 +10,26 @@ uv sync --all-extras --all-groups
 uv run poe serve
 ```
 
-Open <http://127.0.0.1:8000/docs> or try:
+`.env.example` sets `APP_AUTH__DISABLED=true`, so every request acts as the `local` principal with every scope. Without it, API routes return 401. Open <http://127.0.0.1:8000/docs> or try:
 
 ```bash
 curl http://127.0.0.1:8000/live
 curl http://127.0.0.1:8000/ready
-curl http://127.0.0.1:8000/api/v1/examples/Ada
-curl -X POST http://127.0.0.1:8000/api/v1/examples/tasks -H 'Content-Type: application/json' -d '{"message":"hello"}'
+
+ID=$(uuidgen)
+curl -X POST http://127.0.0.1:8000/api/v1/todos -H 'Content-Type: application/json' \
+  -d "{\"id\":\"$ID\",\"title\":\"Write docs\"}"
+curl -X POST http://127.0.0.1:8000/api/v1/todos/$ID/complete -H 'Content-Type: application/json' \
+  -d '{"expected_version":1}'
+curl 'http://127.0.0.1:8000/api/v1/todos?status=done&limit=20'
+
+JOB=$(uuidgen)
+curl -X POST http://127.0.0.1:8000/api/v1/todo-summaries -H 'Content-Type: application/json' \
+  -d "{\"id\":\"$JOB\"}"
+curl http://127.0.0.1:8000/api/v1/todo-summaries/$JOB
 ```
 
-The example task only logs the message after the response; it does not persist work.
-
-To try the persistent notes example, start PostgreSQL with `docker compose -f compose.yml -f compose.dev.yml --profile postgres up -d postgres`, install the `postgres-orm` extra, set `APP_POSTGRES_ORM__DSN=postgresql+psycopg://app:app@localhost:5432/app`, run `uv run poe migrate`, and start the app. `POST /api/v1/notes` accepts `{"content":"hello"}` and returns an ID for `GET /api/v1/notes/{note_id}`. These routes return 503 when PostgreSQL ORM is not configured, and an unknown ID returns a 404 problem response.
+The client chooses the todo ID, so repeating the create request returns the stored todo with 200 instead of creating a duplicate; the same ID with a different title returns 409. Completing requires the version the client last saw. Todos live in process memory and are lost on restart; see [Components](components.md).
 
 ## Quality checks
 
@@ -33,10 +41,8 @@ uv run --all-extras --group docs properdocs build --strict
 uv run pre-commit install
 ```
 
-Tests run in parallel (pytest-xdist) and in random order (pytest-randomly prints the seed; reproduce a failure with `uv run poe test-fast -p randomly --randomly-seed=<seed>`). Sockets are blocked (pytest-socket). Integration tests need a migrated database and are collected only with `--live`: run `APP_POSTGRES_ORM__DSN=... uv run poe test-live`. Without the variable, `test-live` fails with a usage error; `poe test` does not collect them.
+Tests run in parallel (pytest-xdist) and in random order (pytest-randomly prints the seed; reproduce a failure with `uv run poe test-fast -p randomly --randomly-seed=<seed>`). Sockets are blocked (pytest-socket).
 
-## Add a route
+## Add a feature
 
-Put transport-independent business rules, types, and use cases in `src/app/services/`. Create a thin router under `src/app/api/v1/` with Pydantic request and response models, then include it in the versioned router in `src/app/api/v1/__init__.py`. If the use case needs storage, define its port beside the use case and wire an infrastructure adapter through `src/app/api/dependencies/`. Raise a service error such as `NotFoundError` for expected failures; the error handlers turn it into a problem response. See the [architecture guide](architecture.md) for the import rules and request flow.
-
-The `get_current_principal` dependency in `src/app/api/v1/auth.py` returns 401 until you implement authentication. Use it on protected routes only after defining a real identity provider and authorization rules.
+Start from the domain: entities and rules in `src/app/domain/<feature>/`. Put ports and use cases in `src/app/application/<feature>/`, an in-memory adapter in `src/app/adapters/outbound/memory/`, and a router package in `src/app/adapters/inbound/http/<feature>/` that uses `DishkaRoute` and `FromDishka`. Register providers in `src/app/bootstrap/ioc.py` and the router in `src/app/bootstrap/http.py`. Raise domain or application errors for expected failures; the error handlers render them as problem responses. See the [architecture guide](architecture.md) for the import rules and request flow.

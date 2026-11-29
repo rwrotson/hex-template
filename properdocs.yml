@@ -1,8 +1,8 @@
-site_name: fastapi-template
-site_url: https://rwrotson.github.io/fastapi-template/
-site_description: A production-ready FastAPI application template
-repo_url: https://github.com/rwrotson/fastapi-template
-repo_name: rwrotson/fastapi-template
+site_name: hex-template
+site_url: https://rwrotson.github.io/hex-template/
+site_description: A hexagonal FastAPI service template
+repo_url: https://github.com/rwrotson/hex-template
+repo_name: rwrotson/hex-template
 edit_uri: edit/main/docs/
 
 exclude_docs: |
@@ -18,7 +18,7 @@ nav:
   - Home: index.md
   - Getting Started: getting_started.md
   - Architecture: architecture.md
-  - Storage: storage.md
+  - Components: components.md
   - Observability: observability.md
   - Deployment: deployment.md
   - Notes: notes.md

@@ -2,27 +2,14 @@ import logging
 import os
 from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 import structlog
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.config import Settings
-from app.infra.storage import base
-from app.main import create_app
-
-
-def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption("--live", action="store_true", help="collect tests/integration")
-
-
-def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
-    if collection_path.name == "integration" and collection_path.parent.name == "tests":
-        return not config.getoption("--live")
-    return None
+from app.bootstrap.http import create_app
+from app.config import AuthSettings, Settings
 
 
 @pytest.fixture(autouse=True)
@@ -71,10 +58,13 @@ def client(app: FastAPI) -> Iterator[TestClient]:
 
 
 @pytest.fixture
-def fake_backends(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    """Replace all backend factories with one configurable mock."""
-    create_handle = AsyncMock()
-    monkeypatch.setattr(
-        base, "import_module", lambda _: SimpleNamespace(create_handle=create_handle)
-    )
-    return create_handle
+def local_settings() -> Settings:
+    """Provide test settings with authentication disabled."""
+    return Settings(environment="test", readiness_cache_ttl=0, auth=AuthSettings(disabled=True))
+
+
+@pytest.fixture
+def local_client(local_settings: Settings) -> Iterator[TestClient]:
+    """Run an application whose requests act as the local principal."""
+    with TestClient(create_app(local_settings), base_url="http://localhost") as test_client:
+        yield test_client

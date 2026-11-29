@@ -8,14 +8,14 @@
 
 ## Typing
 
-- MyPy runs with `strict = true`, `explicit-override`, and the Pydantic plugin over `src/`, `tests/`, `migrations/`, and `docs/`. All new code must have complete type annotations. Prefer `X | Y` over `Optional[X]`.
+- MyPy runs with `strict = true`, `explicit-override`, and the Pydantic plugin over `src/`, `tests/`, and `docs/`. All new code must have complete type annotations. Prefer `X | Y` over `Optional[X]`.
 - Annotate every module-level and class-level `UPPER_CASE` constant as `Final[T]` with an explicit type, never bare `Final`. Give constant collections a read-only type (`Mapping`, `tuple`, `frozenset`), because `Final` only prevents rebinding.
 - Mark concrete classes that are not extension points with `@final`: dataclasses, adapters, leaf errors, middleware. Leave base errors, `Protocol` ports, Pydantic models, and ORM models open.
 - Decorate every method that overrides a base class method with `@override`; MyPy enforces this.
-- Define service ports as `Protocol` classes, not ABCs. Return `Self` from `__aenter__` and fluent methods.
+- Define ports as `Protocol` classes, not ABCs; adapters inherit the port they implement. Return `Self` from `__aenter__` and fluent methods.
 - Use PEP 695 syntax: `class Spec[T]`, `def get[T]`, and `type Alias = ...`. Do not declare `TypeVar` or `TypeAlias`.
 - Use `Literal` for closed sets of values and `assert_never` in the final branch of a `match` or `if` chain over them.
-- Declare FastAPI dependencies as `Annotated[T, Depends(...)]` and reuse module-level aliases.
+- Declare FastAPI dependencies as `Annotated[T, Depends(...)]` and reuse module-level aliases; resolve container dependencies with `FromDishka[T]`.
 - Import optional drivers under `TYPE_CHECKING`. Use `cast("T", value)` only where narrowing is impossible.
 - Use `TypeIs` for custom narrowing functions and `Never` as the return type of functions that always raise.
 - Prefer `object` over `Any`; use `Any` only at untyped library boundaries.

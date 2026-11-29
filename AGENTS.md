@@ -1,12 +1,12 @@
 # AGENTS.md
 
-A GitHub template for a typed FastAPI service with optional async storage clients, Prometheus metrics, and optional OpenTelemetry tracing.
+A GitHub template for a hexagonal (ports and adapters) FastAPI service with dishka dependency injection, in-memory default adapters, Prometheus metrics, and optional OpenTelemetry tracing.
 
-Distribution name: `fastapi-app` | Python package: `app` | Environment prefix: `APP_`
+Distribution name: `hex-app` | Python package: `app` | Environment prefix: `APP_`
 
 ## Load instructions by path
 
-For each area of the task, mirror its repo-relative path under [docs/agents](docs/agents/) and read the matching guide before editing: for `src/app/infra/storage/base.py`, read the [infrastructure guide](docs/agents/src/app/infra.md). For any code change, also read [docs/architecture.md](docs/architecture.md); for any Python change, read the [Python style guide](docs/agents/python-style.md). A feature that spans layers gets its own `docs/agents/features/<name>.md`, read alongside the layer guides. The [Read when](#read-when) table lists every guide.
+For each area of the task, mirror its repo-relative path under [docs/agents](docs/agents/) and read the matching guide before editing: for `src/app/adapters/outbound/memory/todos.py`, read the [adapters guide](docs/agents/src/app/adapters.md). For any code change, also read [docs/architecture.md](docs/architecture.md); for any Python change, read the [Python style guide](docs/agents/python-style.md). A feature that spans layers gets its own `docs/agents/features/<name>.md`, read alongside the layer guides. The [Read when](#read-when) table lists every guide.
 
 ## Commands
 
@@ -18,9 +18,7 @@ uv run poe serve
 uv run poe check            # fmt-check, lint, lint-imports, typecheck, test (95% branch coverage)
 uv run poe quick            # lint, lint-imports, typecheck (no formatting check or tests)
 uv run poe test-fast        # pytest without coverage, parallel, random order
-uv run poe test-live        # tests/integration (--live) against PostgreSQL; needs APP_POSTGRES_ORM__DSN
 uv run poe fmt              # ruff format . (rewrites files)
-uv run poe migrate          # alembic upgrade head
 uv run poe audit            # pip-audit over locked dependencies
 uv run --all-extras --group docs properdocs build --strict
 ```
@@ -36,9 +34,8 @@ If the default uv cache is not writable (for example, in an agent sandbox) and d
 - Run `uv run poe check` after application code changes. After documentation, `properdocs.yml`, or public docstring changes, also run `uv run --all-extras --group docs properdocs build --strict`.
 - The Claude Code hooks in `.claude/` run `ruff format` and `ruff check --fix` on the Python file just edited (an intentional edit) and, at Stop, run `poe quick` when Python files changed during the turn; they do not replace `poe check`.
 - Use non-rewriting checks (`poe fmt-check`, `poe lint`) for verification; run formatters or `--fix` only when intentionally editing files. Pre-commit's Ruff hooks rewrite files.
-- Report which checks ran, which were skipped, and why. Without `APP_POSTGRES_ORM__DSN`, report integration tests as not run (they are collected only by `poe test-live`), not as verified. `poe test-fast` is not the full CI suite: it skips coverage, and CI also runs the lowest-dependency job, a migrated PostgreSQL integration job, package, docs, and container builds, and security scans.
-- When changing settings, endpoints, storage extras, or deployment, update `.env.example`, README, and the docs.
-- Add an Alembic revision for every ORM schema change and verify it as described in the [migrations guide](docs/agents/migrations.md).
+- Report which checks ran, which were skipped, and why. `poe test-fast` is not the full CI suite: it skips coverage, and CI also runs the lowest-dependency job, package, docs, and container builds, and security scans.
+- When changing settings, endpoints, component extras, or deployment, update `.env.example`, README, and the docs.
 
 ## Commit Handoff
 
@@ -49,23 +46,28 @@ If the default uv cache is not writable (for example, in an agent sandbox) and d
 ## Layers
 
 ```
-api       src/app/api/           HTTP routers, wire schemas, error handlers, dependency wiring
-infra     src/app/infra/         storage clients, readiness checks, adapters for service ports
-services  src/app/services/      use cases, transport-independent types, errors, ports
-core      src/app/core/          logging, middleware, problem details, metrics, tracing
-config    src/app/config/        Pydantic Settings and environment loading
+bootstrap    src/app/bootstrap/          composition root: dishka providers, readiness checks, FastAPI factory
+adapters     src/app/adapters/inbound/   driving adapters (http/: routers, wire schemas, problem details, auth)
+             src/app/adapters/outbound/  driven adapters implementing ports (memory/)
+application  src/app/application/        use cases, ports (Protocol interfaces), application errors
+domain       src/app/domain/             entities, rules, domain events, domain errors
+config       src/app/config/             Pydantic Settings and environment loading
+core         src/app/core/               logging, metrics, tracing
 ```
 
-`src/app/main.py` and `src/app/container.py` compose the layers. Dependencies follow HTTP → services ← infrastructure; infrastructure implements ports defined in services. The rules are in [docs/architecture.md](docs/architecture.md); `uv run poe lint-imports` enforces them.
+Dependencies point inward: inbound adapters → application → domain ← outbound adapters; `app.bootstrap` composes them. The rules are in [docs/architecture.md](docs/architecture.md); `uv run poe lint-imports` and `tests/test_architecture.py` enforce them.
 
 ## Invariants
 
 - Do not lower coverage thresholds, disable checks, relax import-linter contracts, or add lint and type suppressions solely to pass CI. Explain necessary suppressions at the affected line.
-- Services never import FastAPI, settings, or database drivers. Infrastructure never imports HTTP code.
-- The default application must start and pass `/live` and `/ready` without credentials or an external service. A backend outage affects `/ready`, not `/live` or process startup.
-- Keep mutable settings and storage state scoped to the application lifespan or request. Tests must pass in random order without depending on process-wide state.
-- Expected failures raise a `ServiceError` subclass from services; `app/api/errors.py` renders them as RFC 9457 problem details.
-- Tests never use the network, except `tests/integration/` under `--live`, which connects to the PostgreSQL database named by `APP_POSTGRES_ORM__DSN`.
+- The domain and the application import only the standard library: no FastAPI, Pydantic, dishka, settings, logging, or drivers. Inbound and outbound adapters never import each other or `app.bootstrap`. `app.config` and `app.core` import no business or adapter code.
+- Platform modules never import a feature module; only the feature's own packages and `app.bootstrap` do (`FEATURES` in `tests/test_architecture.py`).
+- Every port has an in-memory adapter. The default application must start and pass `/live` and `/ready` without credentials or an external service. A backend outage affects `/ready`, not `/live` or process startup.
+- Authentication fails closed: API routes return 401 unless an authenticator is configured. `APP_AUTH__DISABLED=true` is for development and is rejected in production.
+- Keep mutable settings and component state scoped to the application lifespan (the dishka container) or request. Tests must pass in random order without depending on process-wide state.
+- Expected failures raise a `DomainError` or `ApplicationError` subclass; `app/adapters/inbound/http/errors.py` renders them as RFC 9457 problem details with a `code`.
+- Use cases own transaction boundaries: they commit the unit of work; repositories never commit.
+- Tests never use the network.
 - Every secret setting is a `SecretStr` and gets step-by-step instructions in a README "Credentials" section in the same change; secrets stay out of logs and reprs.
 - Code, docs, comments, and commit messages are in English.
 - Keep the user's `.env` and secrets untracked.
@@ -76,12 +78,13 @@ config    src/app/config/        Pydantic Settings and environment loading
 | --- | --- |
 | Any code change | [docs/architecture.md](docs/architecture.md) (layers, request flow, transactions) |
 | Any Python change (imports, typing, formatting, docstrings, comments) | [Python style guide](docs/agents/python-style.md) |
-| Working in `src/app/api/` or `src/app/main.py` | [API guide](docs/agents/src/app/api.md) |
-| Working in `src/app/services/` | [Services guide](docs/agents/src/app/services.md) |
-| Working in `src/app/infra/`, adding a storage backend or adapter | [Infrastructure guide](docs/agents/src/app/infra.md) |
+| Working in `src/app/domain/` | [Domain guide](docs/agents/src/app/domain.md) |
+| Working in `src/app/application/` | [Application guide](docs/agents/src/app/application.md) |
+| Working in `src/app/adapters/`, adding an adapter or component | [Adapters guide](docs/agents/src/app/adapters.md) |
+| Working in `src/app/bootstrap/` (providers, readiness, app factory) | [Bootstrap guide](docs/agents/src/app/bootstrap.md) |
+| Working on the `todos` feature in any layer | [Todos feature guide](docs/agents/features/todos.md) |
 | Working in `src/app/config/`, settings, `.env.example` | [Config guide](docs/agents/src/app/config.md) |
-| Working in `src/app/core/` (logging, middleware, metrics, tracing) | [Core guide](docs/agents/src/app/core.md) |
-| ORM models, `migrations/`, Alembic | [Migrations guide](docs/agents/migrations.md) |
+| Working in `src/app/core/` (logging, metrics, tracing) | [Core guide](docs/agents/src/app/core.md) |
 | Working in `tests/` | [Test guide](docs/agents/tests.md) |
 | Working in `docs/`, `properdocs.yml`, or public docstrings | [Docs guide](docs/agents/docs.md) |
 | Dependencies, extras, `pyproject.toml`, `uv.lock` | [Dependency guide](docs/agents/pyproject.md) |

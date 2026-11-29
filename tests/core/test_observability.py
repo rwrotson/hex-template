@@ -5,10 +5,11 @@ import logging
 
 import pytest
 import structlog
-from fastapi import FastAPI
 from opentelemetry.sdk.trace import TracerProvider
+from prometheus_client import REGISTRY
 
 from app.core.logging import configure_logging
+from app.core.metrics import observe_database_operation
 from app.core.telemetry import configure_tracing
 
 
@@ -45,9 +46,9 @@ def test_console_logs_are_human_readable(capsys: pytest.CaptureFixture[str]) -> 
 
 
 def test_tracing_is_enabled_only_with_an_endpoint() -> None:
-    assert configure_tracing(FastAPI(), None, "test") is None
+    assert configure_tracing(None, "test") is None
 
-    provider = configure_tracing(FastAPI(), "http://127.0.0.1:4318/v1/traces", "test")
+    provider = configure_tracing("http://127.0.0.1:4318/v1/traces", "test")
 
     assert isinstance(provider, TracerProvider)
     assert provider.resource.attributes["service.name"] == "test"
@@ -73,3 +74,22 @@ async def test_fresh_context_task_does_not_inherit_request_id(
     inherited, isolated = (json.loads(line) for line in capsys.readouterr().out.splitlines())
     assert inherited["request_id"] == "req-1"
     assert "request_id" not in isolated
+
+
+async def test_database_operations_are_counted_by_result() -> None:
+    labels = {"backend": "test", "operation": "observe"}
+
+    def count(result: str) -> float:
+        value = REGISTRY.get_sample_value(
+            "app_database_operations_total", {**labels, "result": result}
+        )
+        return value or 0.0
+
+    before_ok, before_error = count("ok"), count("error")
+    async with observe_database_operation("test", "observe"):
+        pass
+    with pytest.raises(RuntimeError):
+        async with observe_database_operation("test", "observe"):
+            raise RuntimeError("failed")
+
+    assert (count("ok"), count("error")) == (before_ok + 1, before_error + 1)

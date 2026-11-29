@@ -1,69 +1,22 @@
 from collections.abc import Iterator
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class PostgresRawSettings(BaseModel):
-    """psycopg connection pool for hand-written SQL."""
+class AuthSettings(BaseModel):
+    """Request authentication; requests fail with 401 unless authentication is configured."""
 
-    dsn: SecretStr = Field(description="libpq DSN, for example postgresql://user:pass@host/db")
-    min_size: int = Field(default=0, ge=0, description="Connections kept open when idle")
-    max_size: int = Field(default=10, ge=1, description="Maximum pool size")
-    connect_timeout: float = Field(
-        default=5.0,
-        gt=0,
-        description="Seconds to wait for a connection",
+    disabled: bool = Field(
+        default=False,
+        description="Grant each request a local principal with all scopes; forbidden in production",
     )
-
-
-class PostgresOrmSettings(BaseModel):
-    """SQLAlchemy async engine used by the ORM adapters and Alembic."""
-
-    dsn: SecretStr = Field(description="SQLAlchemy URL, for example postgresql+psycopg://...")
-    pool_size: int = Field(default=5, ge=1, description="Persistent connections in the pool")
-    max_overflow: int = Field(default=10, ge=0, description="Extra connections above pool_size")
-    pool_timeout: float = Field(default=10.0, gt=0, description="Seconds to wait for a pooled one")
-    connect_timeout: int = Field(default=5, gt=0, description="Seconds to establish a connection")
-
-
-class ClickHouseSettings(BaseModel):
-    """ClickHouse HTTP client; the connection is opened on first use."""
-
-    host: str = Field(description="Server hostname")
-    port: int = Field(default=8123, description="HTTP(S) port")
-    username: str = Field(default="default", description="User name")
-    password: SecretStr = Field(default=SecretStr(""), description="Password")
-    database: str = Field(default="default", description="Default database")
-    secure: bool = Field(default=False, description="Use HTTPS")
-    connect_timeout: float = Field(default=5.0, gt=0, description="Seconds to connect")
-
-
-class MongoDBSettings(BaseModel):
-    """PyMongo async client."""
-
-    dsn: SecretStr = Field(description="MongoDB connection string")
-    max_pool_size: int = Field(default=100, ge=1, description="Maximum connections per server")
-    server_selection_timeout: float = Field(
-        default=5.0,
-        gt=0,
-        description="Seconds to find an available server",
-    )
-
-
-class RedisSettings(BaseModel):
-    """redis.asyncio client with a connection pool."""
-
-    dsn: SecretStr = Field(description="Redis URL, for example redis://host:6379/0")
-    max_connections: int | None = Field(default=None, ge=1, description="Pool limit; unbounded")
-    socket_timeout: float = Field(default=5.0, gt=0, description="Seconds per command")
-    socket_connect_timeout: float = Field(default=5.0, gt=0, description="Seconds to connect")
 
 
 class Settings(BaseSettings):
-    """Load application and optional storage settings from the environment."""
+    """Load application and optional component settings from the environment."""
 
     model_config = SettingsConfigDict(
         env_prefix="APP_",
@@ -72,7 +25,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    name: str = Field(default="FastAPI App", description="OpenAPI title and telemetry service name")
+    name: str = Field(default="Hex App", description="OpenAPI title and telemetry service name")
     environment: Literal["development", "production", "test"] = Field(
         default="development",
         description="Deployment environment",
@@ -112,18 +65,21 @@ class Settings(BaseSettings):
     readiness_timeout: float = Field(
         default=2.0,
         gt=0,
-        description="Seconds allowed for each storage readiness probe",
+        description="Seconds allowed for each dependency readiness check",
     )
     readiness_cache_ttl: float = Field(
         default=5.0,
         ge=0,
         description="Seconds to reuse the last readiness result",
     )
-    postgres_raw: PostgresRawSettings | None = None
-    postgres_orm: PostgresOrmSettings | None = None
-    clickhouse: ClickHouseSettings | None = None
-    mongodb: MongoDBSettings | None = None
-    redis: RedisSettings | None = None
+    auth: AuthSettings = Field(default_factory=AuthSettings, description="Authentication")
+
+    @model_validator(mode="after")
+    def check_production(self) -> Self:
+        """Reject development-only switches in production."""
+        if self.environment == "production" and self.auth.disabled:
+            raise ValueError("APP_AUTH__DISABLED is not allowed in production")
+        return self
 
     @property
     def resolved_log_format(self) -> Literal["json", "console"]:

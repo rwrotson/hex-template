@@ -52,41 +52,8 @@ jobs:
           enable-cache: true
           cache-suffix: lowest
       - run: uv venv
-      - run: >-
-          uv pip install --resolution lowest-direct --group dev
-          -e ".[postgres-raw,postgres-orm,clickhouse,mongodb,redis]"
+      - run: uv pip install --resolution lowest-direct --group dev -e .
       - run: .venv/bin/pytest --no-cov -W default::DeprecationWarning
-
-  integration:
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:18-alpine
-        env:
-          POSTGRES_USER: app
-          POSTGRES_PASSWORD: app
-          POSTGRES_DB: app_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U app -d app_test"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    env:
-      APP_POSTGRES_ORM__DSN: postgresql+psycopg://app:app@127.0.0.1:5432/app_test
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
-        with:
-          enable-cache: true
-          save-cache: ${{ github.job == 'test' }}
-      - run: uv sync --locked --all-extras --all-groups
-      - name: Apply migrations and compare them with the models
-        run: |
-          uv run --no-sync poe migrate
-          uv run --no-sync alembic check
-      - run: uv run --no-sync poe test-live
 
   build:
     runs-on: ubuntu-latest
@@ -111,19 +78,19 @@ jobs:
           context: .
           target: production
           load: true
-          tags: fastapi-app:ci
+          tags: hex-app:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: fastapi-app:ci
+          image-ref: hex-app:ci
           exit-code: "1"
           severity: CRITICAL,HIGH
           ignore-unfixed: true
       - name: Smoke-test the image
         run: |
           trap 'docker rm --force smoke >/dev/null 2>&1 || true' EXIT
-          docker run --detach --name smoke --publish 8000:8000 fastapi-app:ci
+          docker run --detach --name smoke --publish 8000:8000 hex-app:ci
           if ! curl --silent --show-error --fail --output /dev/null \
               --retry 30 --retry-delay 1 --retry-connrefused --retry-all-errors \
               --header "Host: localhost" http://127.0.0.1:8000/live; then

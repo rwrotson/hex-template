@@ -6,12 +6,19 @@ from typing import Final
 
 import pytest
 
+# Drivers of optional components; importing the application must not load them.
 OPTIONAL_DRIVERS: Final[tuple[str, ...]] = (
     "sqlalchemy",
     "psycopg",
+    "alembic",
     "redis",
+    "taskiq",
+    "faststream",
     "pymongo",
-    "clickhouse_connect",
+    "jwt",
+    "httpx",
+    "strawberry",
+    "typer",
 )
 
 PROBE: Final[str] = """
@@ -61,7 +68,7 @@ def probe(imports: str, tmp_path: Path) -> dict[str, object]:
     """Run import statements in a fresh interpreter and report global side effects."""
     (tmp_path / ".env").write_text("APP_NAME=From dotenv\nAPP_LOG_LEVEL=DEBUG\n")
     code = PROBE.format(imports=imports, drivers=OPTIONAL_DRIVERS)
-    env = {"PATH": "", "APP_NAME": "From environment", "APP_REDIS__DSN": "redis://localhost"}
+    env = {"PATH": "", "APP_NAME": "From environment", "APP_AUTH__DISABLED": "true"}
 
     result = subprocess.run(  # noqa: S603
         [sys.executable, "-I", "-c", code],
@@ -77,7 +84,7 @@ def probe(imports: str, tmp_path: Path) -> dict[str, object]:
     return report
 
 
-@pytest.mark.parametrize("module", ["app", "app.main"])
+@pytest.mark.parametrize("module", ["app", "app.bootstrap.http"])
 def test_import_leaves_global_state_untouched(module: str, tmp_path: Path) -> None:
     report = probe(IMPORT_MODULE.format(module=module), tmp_path)
 
@@ -88,7 +95,7 @@ def test_import_leaves_global_state_untouched(module: str, tmp_path: Path) -> No
 
 
 def test_importing_every_module_leaves_global_state_untouched(tmp_path: Path) -> None:
-    # Storage modules import optional drivers by design, so only the driver check is skipped.
+    # Adapter modules import optional drivers by design, so only the driver check is skipped.
     report = probe(IMPORT_ALL, tmp_path)
 
     assert report["reads"] == []

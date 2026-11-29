@@ -1,0 +1,17 @@
+# Todos feature
+
+The example feature; it shows every layer and is meant to be replaced.
+
+| Layer | Module |
+| --- | --- |
+| Domain | `src/app/domain/todos/model.py`: `Todo` (`create`, `complete`, `matches`), `TodoStatus`, `TodoEvent` |
+| Application | `src/app/application/todos/ports.py` (`TodoRepository`, `TodoUnitOfWork`, `TodoCache`, `TodoSummaryJobs`), `use_cases.py` (`CreateTodo`, `CompleteTodo`, `GetTodo`, `ListTodos`, `BuildSummary`, `RequestSummary`, `GetSummary`, feature errors) |
+| Outbound | `src/app/adapters/outbound/memory/todos.py`; cache and jobs use the generic `NullCache` and `InlineJobs` |
+| Inbound | `src/app/adapters/inbound/http/todos/rest.py` (`/api/v1/todos`), `summaries.py` (`/api/v1/todo-summaries`) |
+| Bootstrap | `MemoryTodosProvider`, `TodosProvider` in `src/app/bootstrap/ioc.py`; routers in `src/app/bootstrap/http.py` |
+
+- Creation is idempotent by the client-chosen UUID: same content returns the stored todo (200), other content raises `TodoIdConflictError` (409).
+- Completion takes `expected_version`; the use case checks it, and `replace()` checks it again when staging. Every change stages a `TodoEvent` in the same unit of work and invalidates the cache after commit.
+- Scopes: `todos:read`, `todos:write`, `jobs:manage`. Summary jobs belong to the principal's subject.
+- `tests/contracts/todo_unit_of_work.py` defines the unit-of-work contract (commit visibility, rollback, duplicate insert, versioned replace, ordering, counts); `tests/adapters/outbound/memory/test_todos.py` runs it against the in-memory adapter. Every new `TodoUnitOfWork` implementation runs it too.
+- Tests per layer: `tests/domain/test_todos.py`, `tests/application/test_todos.py`, `tests/adapters/inbound/http/test_todos.py`.

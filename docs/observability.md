@@ -9,14 +9,14 @@ Each HTTP request receives a UUID `X-Request-ID`. A valid incoming UUID is prese
 | `app_http_requests_total` | Completed requests by method, route template, and status |
 | `app_http_request_duration_seconds` | Request latency histogram by method and route template |
 | `app_http_requests_in_progress` | HTTP requests currently being handled |
-| `app_storage_available` | Latest availability probe for each configured backend: 1 up, 0 down |
-| `app_database_operations_total` | PostgreSQL note operations by operation name and result |
-| `app_database_operation_duration_seconds` | Duration histogram for PostgreSQL note operations |
+| `app_dependency_available` | Latest readiness check of each configured dependency: 1 up, 0 down |
+| `app_database_operations_total` | Database adapter operations by backend, operation name and result |
+| `app_database_operation_duration_seconds` | Duration histogram for database adapter operations |
 
-The Prometheus client also exposes its default Python and process metrics. `/metrics` runs the same bounded, concurrent storage probes as `/ready` before exporting, reusing a result younger than `APP_READINESS_CACHE_TTL`. Database operation metrics currently cover the notes adapter; add the same bounded operation names when adding other adapters. Avoid raw paths, IDs, query text, or user data in labels. `/metrics` shares the application port and must be restricted by the external reverse proxy. The production Compose file binds the application only to host localhost. The default container uses one worker, avoiding Prometheus multiprocess setup.
+The Prometheus client also exposes its default Python and process metrics. `/metrics` runs the same bounded, concurrent readiness checks as `/ready` before exporting, reusing a result younger than `APP_READINESS_CACHE_TTL`. Database adapters record operations with `observe_database_operation()` from `app.core.metrics`; the in-memory defaults record none. Avoid raw paths, IDs, query text, or user data in labels. `/metrics` shares the application port and must be restricted by the external reverse proxy. The production Compose file binds the application only to host localhost. The default container uses one worker, avoiding Prometheus multiprocess setup.
 
-Set `APP_OTLP_ENDPOINT` to a full OTLP/HTTP trace endpoint such as `http://collector:4318/v1/traces` to enable FastAPI request spans. Probe and metrics routes are not traced. Otherwise tracing is inactive. The template does not run a collector.
+Set `APP_OTLP_ENDPOINT` to a full OTLP/HTTP trace endpoint such as `http://collector:4318/v1/traces` to enable FastAPI request spans; `app.core.telemetry` installs the tracer provider and `app.bootstrap.http` instruments the application. Probe and metrics routes are not traced. Otherwise tracing is inactive. The template does not run a collector.
 
 `APP_CORS_ORIGINS` and `APP_ALLOWED_HOSTS` are JSON lists. By default, CORS allows no browser origins and trusted hosts allow localhost. Localhost and 127.0.0.1 remain allowed for container probes when you set a public hostname. Set explicit values for your domain and frontend; `APP_CORS_ALLOW_CREDENTIALS` and `APP_CORS_ALLOW_HEADERS` control credentialed requests and allowed headers, and `X-Request-ID` is exposed to browsers.
 
-Errors use RFC 9457 `application/problem+json` bodies with `type`, `title`, `status`, `detail`, `instance`, and `request_id`; validation errors add an `errors` list. Unexpected errors become a generic 500 problem and are logged server-side. Swagger UI and OpenAPI are disabled in production unless `APP_DOCS_ENABLED=true`.
+Errors use RFC 9457 `application/problem+json` bodies with `type`, `title`, `status`, a machine-readable `code`, `detail`, `instance`, and `request_id`; validation errors add an `errors` list. 401 responses carry `WWW-Authenticate: Bearer`. Unexpected errors become a generic 500 problem and are logged server-side. Swagger UI and OpenAPI are disabled in production unless `APP_DOCS_ENABLED=true`.

@@ -1,9 +1,9 @@
 # Dependencies
 
-- Put runtime imports in `[project].dependencies`, optional backend drivers in the matching extra (`postgres-raw`, `postgres-orm`, `clickhouse`, `mongodb`, `redis`), development tools in the `dev` group, and documentation tools in the `docs` group.
+- Put runtime imports in `[project].dependencies` (FastAPI, Pydantic, dishka, structlog, Prometheus, OpenTelemetry), drivers of optional components in their own extra, development tools in the `dev` group, and documentation tools in the `docs` group. The base install has no extras yet.
 - Change dependencies through uv (`uv add`, `uv remove`) so `pyproject.toml` and `uv.lock` change together. Verify the lock with `uv sync --locked --all-extras --all-groups`.
 - Raise a direct dependency's lower bound when code needs a newer API. Verify new or upgraded dependencies against their declared lower bounds and the CI `lowest` job; the locked environment alone does not check them.
-- A new storage backend needs its own extra; a configured backend requires its extra, and the base install stays usable without any of them.
+- A new optional component needs its own extra; a configured component requires its extra, and the base install stays usable without any of them.
 - Do not import packages that are installed only as transitive dependencies. The "Transitive dependencies are not imported directly" contract enforces this; add a package's import name there when a new transitive dependency appears in `uv.lock`.
 - Security floors for transitive dependencies go in `[tool.uv] constraint-dependencies`.
 - Use the project environment for tools. Do not install packages manually into `.venv` or treat local installations as declared dependencies.

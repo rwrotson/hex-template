@@ -3,8 +3,7 @@
 - `.github/workflows/ci.yml` triggers on push/PR to `main` and `dev` and is reusable via `workflow_call`. Workflow permissions are `contents: read`; actions are pinned to commit SHAs. Parallel jobs:
     - **`quality`** — `poe fmt-check`, `poe lint`, `poe lint-imports`, `poe typecheck`.
     - **`test`** — `poe test` (95% branch coverage) on Ubuntu.
-    - **`lowest`** — installs the lowest allowed direct dependencies with every storage extra (`--resolution lowest-direct`) and runs pytest; it checks the declared lower bounds, which the lock does not.
-    - **`integration`** — starts PostgreSQL, applies migrations, runs `alembic check`, then `poe test-live`.
+    - **`lowest`** — installs the lowest allowed direct dependencies (`--resolution lowest-direct`) and runs pytest; it checks the declared lower bounds, which the lock does not.
     - **`build`** — `uv build`, `properdocs build --strict`, `poe audit`.
     - **`container`** — builds the `production` image and scans it with Trivy (CRITICAL/HIGH vulnerabilities with an available fix fail the job), then smoke-tests it: runs the image detached on port 8000 and polls `/live` (with `Host: localhost`, an allowed host) for up to 30 seconds; container logs are printed on failure and the container is always removed.
 - `.github/workflows/release.yml` triggers on version tags (`v*`) and manual `workflow_dispatch`. It runs CI first, then:

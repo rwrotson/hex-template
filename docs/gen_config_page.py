@@ -16,6 +16,7 @@ DOCKER_VARIABLES: Final[tuple[tuple[str, str, str], ...]] = (
     ("IMAGE_REF", "hex-app:dev", "Image that `compose.yml` runs; use a released GHCR tag"),
     ("APP_PORT", "8000", "Host port bound on 127.0.0.1"),
     ("FORWARDED_ALLOW_IPS", "*", "Proxies uvicorn trusts for `X-Forwarded-*` headers"),
+    ("APP_ENV_FILE", ".env", "Environment file of the development services in `compose.dev.yml`"),
 )
 
 

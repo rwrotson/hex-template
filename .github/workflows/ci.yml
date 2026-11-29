@@ -52,7 +52,7 @@ jobs:
           enable-cache: true
           cache-suffix: lowest
       - run: uv venv
-      - run: uv pip install --resolution lowest-direct --group dev -e ".[postgres,redis,rabbitmq,kafka,mongodb,jwt]"
+      - run: uv pip install --resolution lowest-direct --group dev -e ".[postgres,redis,rabbitmq,kafka,mongodb,jwt,graphql,cli]"
       - run: .venv/bin/pytest --no-cov -W default::DeprecationWarning
 
   integration:
@@ -183,3 +183,22 @@ jobs:
             docker logs smoke
             exit 1
           fi
+          curl --silent --show-error --fail --header "Host: localhost" http://127.0.0.1:8000/ready
+      # The default image has no optional drivers; check that every component's drivers install
+      # and that the worker and CLI entrypoints start from the same image.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: production
+          build-args: |
+            UV_SYNC_EXTRAS=--all-extras
+          load: true
+          tags: hex-app:ci-all
+          cache-from: type=gha,scope=all-extras
+          cache-to: type=gha,scope=all-extras,mode=max
+      - name: Smoke-test the image with every extra
+        run: |
+          docker run --rm hex-app:ci-all hex-app --help >/dev/null
+          docker run --rm hex-app:ci-all python -m app.bootstrap.workers --help >/dev/null
+          docker run --rm hex-app:ci-all taskiq --help >/dev/null
+          docker run --rm hex-app:ci-all alembic heads

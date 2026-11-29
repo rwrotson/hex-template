@@ -18,11 +18,16 @@ uv run poe serve
 uv run poe check            # fmt-check, lint, lint-imports, typecheck, test (95% branch coverage)
 uv run poe quick            # lint, lint-imports, typecheck (no formatting check or tests)
 uv run poe test-fast        # pytest without coverage, parallel, random order
-uv run poe test-live       # tests/integration (--live) against PostgreSQL; needs APP_POSTGRES__DSN
+uv run poe test-live        # tests/integration (--live); needs APP_POSTGRES__DSN, other services by their APP_* variables
 uv run poe fmt              # ruff format . (rewrites files)
 uv run poe migrate          # alembic upgrade head
 uv run poe audit            # pip-audit over locked dependencies
 uv run --all-extras --group docs properdocs build --strict
+uv run python -m app.bootstrap.workers relay|history|retry-event UUID   # event workers (extras postgres + kafka or rabbitmq, mongodb)
+uv run taskiq worker app.bootstrap.jobs:broker --workers 1              # job worker (extra redis)
+uv run hex-app todos list   # operator CLI (extra cli)
+APP_ENV_FILE=deploy/dev/full.env docker compose -f compose.yml -f compose.dev.yml --profile full up --build --wait   # whole dev stack
+docker build --target production [--build-arg UV_SYNC_EXTRAS="--all-extras"] .
 ```
 
 Other tasks: `fmt-check`, `lint`, `lint-imports`, `typecheck`, `test`, `docs`.
@@ -72,7 +77,8 @@ Dependencies point inward: inbound adapters → application → domain ← outbo
 - Keep mutable settings and component state scoped to the application lifespan (the dishka container) or request. Tests must pass in random order without depending on process-wide state.
 - Expected failures raise a `DomainError` or `ApplicationError` subclass; `app/adapters/inbound/http/errors.py` renders them as RFC 9457 problem details with a `code`.
 - Use cases own transaction boundaries: they commit the unit of work; repositories never commit.
-- Tests never use the network, except `tests/integration/` under `--live`, which connects to the PostgreSQL database named by `APP_POSTGRES__DSN`.
+- Tests never use the network, except `tests/integration/` under `--live`, which connects to the PostgreSQL database named by `APP_POSTGRES__DSN` and, when their variables are set, to Redis, MongoDB, Kafka, RabbitMQ and Keycloak.
+- Only workers connect to the event broker; the API writes to the outbox and its `/ready` ignores the broker. A component is enabled by its extra and settings section; its driver is imported lazily from `app.bootstrap` and the base install loads none of them.
 - Every secret setting is a `SecretStr` and gets step-by-step instructions in a README "Credentials" section in the same change; secrets stay out of logs and reprs.
 - Code, docs, comments, and commit messages are in English.
 - Keep the user's `.env` and secrets untracked.
@@ -98,4 +104,6 @@ Dependencies point inward: inbound adapters → application → domain ← outbo
 | Dependencies, extras, `pyproject.toml`, `uv.lock` | [Dependency guide](docs/agents/pyproject.md) |
 | CI, releases, Dependabot | [GitHub guide](docs/agents/github.md) |
 | Dockerfile, Compose, VPS deployment | [Deployment guide](docs/agents/deployment.md) |
+| Enabling or removing a component | [docs/components.md](docs/components.md#enable-or-remove-a-component) |
+| Adding a feature | [docs/adding_a_feature.md](docs/adding_a_feature.md) |
 | Renaming the template | [Renaming checklist](docs/notes.md#renaming-the-template) |

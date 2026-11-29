@@ -1,6 +1,6 @@
 # hex-template
 
-A GitHub template for a typed FastAPI service built with ports and adapters (hexagonal architecture) and [dishka](https://dishka.readthedocs.io/) dependency injection. The domain and application layers use only the standard library, every port has an in-memory adapter, and the service starts without credentials or external services. PostgreSQL storage with migrations (`postgres` extra) and a Redis cache with Taskiq background jobs (`redis` extra, `rabbitmq` for the RabbitMQ job transport) are opt-in components, as are todo events through a transactional outbox to Kafka (`kafka` extra) or RabbitMQ (`rabbitmq` extra) with a relay and idempotent consumers, and a MongoDB history projection (`mongodb` extra). A GraphQL endpoint (`graphql` extra) and an operator CLI (`cli` extra) drive the same use cases as REST.
+A GitHub template for a typed FastAPI service built with ports and adapters (hexagonal architecture) and [dishka](https://dishka.readthedocs.io/) dependency injection. The domain and application layers use only the standard library, every port has an in-memory adapter, and the service starts without credentials or external services. PostgreSQL storage with migrations (`postgres` extra) and a Redis cache with Taskiq background jobs (`redis` extra, `rabbitmq` for the RabbitMQ job transport) are opt-in components, as are todo events through a transactional outbox to Kafka (`kafka` extra) or RabbitMQ (`rabbitmq` extra) with a relay and idempotent consumers, and a MongoDB history projection (`mongodb` extra). JWT bearer authentication (`jwt` extra) is verified against a JWKS, with a development Keycloak profile. A GraphQL endpoint (`graphql` extra) and an operator CLI (`cli` extra) drive the same use cases as REST. Each component is listed, with its extra, settings and the files to delete to remove it, in [components](docs/components.md).
 
 ## What Is Included
 
@@ -10,13 +10,21 @@ A GitHub template for a typed FastAPI service built with ports and adapters (hex
 - Strict MyPy, Ruff, import-linter layer contracts, an architecture test that keeps platform code independent of features, pytest with a 95% coverage gate, parallel (xdist) random-order runs, and sockets blocked outside live tests, a lowest-dependency test job, uv, poethepoet, pre-commit, Commitizen
 - Optional PostgreSQL unit of work (SQLAlchemy async, psycopg 3) with idempotent inserts, versioned updates, outbox and quarantine tables, Alembic migrations and a migrated-schema readiness check
 - Optional events: outbox rows staged in the todo transaction, a leased relay with retries and backoff, at-least-once consumers that retry, quarantine and release, a `retry-event` command, and a MongoDB todo history at `/api/v1/todos/{id}/history`
-- Multi-stage Docker image with cached dependency layers, hot reload Compose, VPS Compose with log rotation
+- Optional GraphQL endpoint and operator CLI over the same use cases, JWT/JWKS authentication with a development Keycloak profile
+- Multi-stage Docker image with cached dependency layers (one image for the API, workers, migrations and CLI), hot reload Compose with a `full` profile that runs the whole stack, hardened VPS Compose with log rotation
 - Release images for amd64 and arm64 on GHCR, ProperDocs reference on GitHub Pages
 
 ## Stack
 
 - **[FastAPI](https://fastapi.tiangolo.com/)** + **[Uvicorn](https://www.uvicorn.org/)** — async web framework and server
 - **[dishka](https://dishka.readthedocs.io/)** — dependency injection container
+- **[SQLAlchemy](https://www.sqlalchemy.org/)** + **[Alembic](https://alembic.sqlalchemy.org/)** + **[psycopg](https://www.psycopg.org/psycopg3/)** — PostgreSQL storage, outbox and migrations (extra `postgres`)
+- **[FastStream](https://faststream.ag2.ai/)** — Kafka and RabbitMQ transports for events (extras `kafka`, `rabbitmq`)
+- **[Taskiq](https://taskiq-python.github.io/)** + **[redis-py](https://redis.readthedocs.io/)** — background jobs and cache (extra `redis`)
+- **[PyMongo](https://pymongo.readthedocs.io/)** — todo history projection (extra `mongodb`)
+- **[PyJWT](https://pyjwt.readthedocs.io/)** — RS256 bearer tokens against a JWKS (extra `jwt`)
+- **[Strawberry](https://strawberry.rocks/)** — GraphQL endpoint (extra `graphql`)
+- **[Typer](https://typer.tiangolo.com/)** — operator CLI `hex-app` (extra `cli`)
 - **[Pydantic Settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)** — environment-based configuration
 - **[structlog](https://www.structlog.org/)** — structured JSON logs; console output in development
 - **[Prometheus client](https://prometheus.github.io/client_python/)** + **[OpenTelemetry](https://opentelemetry.io/)** — metrics and optional traces
@@ -286,7 +294,9 @@ src/app/bootstrap/              dishka providers, readiness checks, FastAPI fact
 src/app/config/                 Pydantic Settings with environment overrides and code defaults
 src/app/core/                   logs, metrics, tracing
 compose.yml                     production VPS service
-compose.dev.yml                 development override with hot reload and the postgres, redis, mongodb, kafka and rabbitmq profiles; worker services `jobs`, `relay` (profile `events`) and `history` in both files
+compose.dev.yml                 development override with hot reload, per-backend profiles (postgres, redis, mongodb, kafka, rabbitmq, keycloak) and the `full` profile; worker services `jobs`, `relay` (profile `events`) and `history` in both files
+deploy/                         keycloak/realm.json (development realm) and dev/full.env (settings of the `full` stack)
+docs/                           site sources, agent guides under docs/agents/
 migrations/, alembic.ini        Alembic environment and revisions (0001_platform, 0002_todos)
 ```
 
@@ -305,13 +315,20 @@ cp .env.example .env
 docker compose -f compose.yml -f compose.dev.yml up --build
 ```
 
-With the `postgres` and `redis` profiles Compose also starts a development PostgreSQL and Redis; the `jobs` profile starts the Taskiq worker (needs `APP_REDIS__DSN` and `APP_JOBS__*` in `.env` and the `redis` extra in the image). The `keycloak` profile starts a development identity provider on `localhost:8081` (realm `app`; set the `APP_AUTH__` JWT values, see [Authentication](#authentication); inside the Compose network the JWKS URL is `http://keycloak:8080/realms/app/protocol/openid-connect/certs` while the issuer stays `http://localhost:8081/realms/app`). The `mongodb`, `kafka` and `rabbitmq` profiles start the event backends, and the `events` and `history` profiles the relay and the history consumer (need `APP_EVENTS__*`, `APP_MONGODB__DSN` for `history`, and the `postgres`, `kafka` or `rabbitmq` and `mongodb` extras in the image; inside the Compose network use `kafka:19092`, `rabbitmq` and `mongodb` as hosts). For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Remove `APP_AUTH__DISABLED` from the production `.env`. Set the repository variable `UV_SYNC_EXTRAS` (for example `--extra postgres --extra redis`; `postgres` is required in production) before tagging, and run `docker compose --profile migrate run --rm migrate` to apply migrations. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
+To run everything at once (PostgreSQL, Redis, MongoDB, Kafka, Keycloak, migrations, the API with JWT and GraphQL, the jobs worker, the relay and the history consumer):
+
+```bash
+APP_ENV_FILE=deploy/dev/full.env docker compose -f compose.yml -f compose.dev.yml --profile full up --build --wait
+docker compose -f compose.yml -f compose.dev.yml --profile full down -v     # stop and delete the volumes
+```
+
+`deploy/dev/full.env` holds the settings with Compose service names as hosts and the same development credentials as `.env.example`; request a token as shown in [Authentication](#authentication). Single profiles work on their own, as follows. With the `postgres` and `redis` profiles Compose also starts a development PostgreSQL and Redis; the `jobs` profile starts the Taskiq worker (needs `APP_REDIS__DSN` and `APP_JOBS__*` in `.env` and the `redis` extra in the image). The `keycloak` profile starts a development identity provider on `localhost:8081` (realm `app`; set the `APP_AUTH__` JWT values, see [Authentication](#authentication); inside the Compose network the JWKS URL is `http://keycloak:8080/realms/app/protocol/openid-connect/certs` while the issuer stays `http://localhost:8081/realms/app`). The `mongodb`, `kafka` and `rabbitmq` profiles start the event backends, and the `events` and `history` profiles the relay and the history consumer (need `APP_EVENTS__*`, `APP_MONGODB__DSN` for `history`, and the `postgres`, `kafka` or `rabbitmq` and `mongodb` extras in the image; inside the Compose network use `kafka:19092`, `rabbitmq` and `mongodb` as hosts). The same image runs every process: `python -m app.bootstrap.workers relay|history`, `taskiq worker app.bootstrap.jobs:broker --workers 1`, `alembic upgrade head` and `hex-app` (extra `cli`) differ only in the command, and `UV_SYNC_EXTRAS=--all-extras` builds it with every driver. For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Remove `APP_AUTH__DISABLED` from the production `.env`. Set the repository variable `UV_SYNC_EXTRAS` (for example `--extra postgres --extra redis`; `postgres` is required in production) before tagging, and run `docker compose --profile migrate run --rm migrate` to apply migrations. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
 
 ## Using This Template
 
 1. Select **Use this template** on GitHub and clone your new repository.
 2. Change the distribution name in `pyproject.toml` and `DISTRIBUTION` in `src/app/bootstrap/http.py`, the project title in README and `properdocs.yml`, `APP_NAME`, and the GitHub URLs. Rename the `app` package only if your project needs a unique import name, and then update `module-name`, imports, import-linter, coverage, MyPy, and documentation generation together.
-3. Add your own features (domain, application, adapters, providers), choose component extras, and configure secrets in `.env` or your deployment secret store. Keep `.env` untracked.
+3. Add your own features (domain, application, adapters, providers; see [adding a feature](docs/adding_a_feature.md)), choose component extras (or remove components you do not need, see the [enable or remove table](docs/components.md#enable-or-remove-a-component)), and configure secrets in `.env` or your deployment secret store. Keep `.env` untracked.
 4. Configure GitHub Pages to use GitHub Actions. A `v*` tag runs CI (including a container smoke test), checks the tag against the project version, then publishes the docs and a GHCR image; manual release runs only build and scan the image. The VPS pull and Compose restart are manual.
 
 See the [renaming checklist](docs/notes.md#renaming-the-template) for every file that carries the project name.

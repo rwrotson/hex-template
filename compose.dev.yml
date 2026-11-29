@@ -1,57 +1,62 @@
+x-dev: &dev
+  build:
+    context: .
+    target: development
+  image: hex-app:dev
+  read_only: false
+  # APP_ENV_FILE=deploy/dev/full.env selects the container-network settings of the `full` profile.
+  env_file: !override
+    - ${APP_ENV_FILE:-.env}
+  volumes:
+    - ./src:/app/src
+  environment:
+    APP_ENVIRONMENT: development
+
 services:
+  # Dependencies are optional so that each backend profile can be started on its own.
   api:
-    build:
-      context: .
-      target: development
-    image: hex-app:dev
-    read_only: false
-    volumes:
-      - ./src:/app/src
-    environment:
-      APP_ENVIRONMENT: development
+    <<: *dev
+    depends_on:
+      migrate: {condition: service_completed_successfully, required: false}
+      postgres: {condition: service_healthy, required: false}
+      redis: {condition: service_healthy, required: false}
+      mongodb: {condition: service_healthy, required: false}
+      kafka: {condition: service_healthy, required: false}
+      keycloak: {condition: service_healthy, required: false}
 
   migrate:
-    build:
-      context: .
-      target: development
-    image: hex-app:dev
+    <<: *dev
+    profiles: [full]
+    depends_on:
+      postgres: {condition: service_healthy, required: false}
 
   jobs:
-    build:
-      context: .
-      target: development
-    image: hex-app:dev
-    read_only: false
-    volumes:
-      - ./src:/app/src
-    environment:
-      APP_ENVIRONMENT: development
+    <<: *dev
+    profiles: [full]
+    depends_on:
+      migrate: {condition: service_completed_successfully, required: false}
+      redis: {condition: service_healthy, required: false}
 
   relay:
-    build:
-      context: .
-      target: development
-    image: hex-app:dev
-    read_only: false
-    volumes:
-      - ./src:/app/src
-    environment:
-      APP_ENVIRONMENT: development
+    <<: *dev
+    profiles: [full]
+    depends_on:
+      migrate: {condition: service_completed_successfully, required: false}
+      postgres: {condition: service_healthy, required: false}
+      kafka: {condition: service_healthy, required: false}
 
   history:
-    build:
-      context: .
-      target: development
-    image: hex-app:dev
-    read_only: false
-    volumes:
-      - ./src:/app/src
-    environment:
-      APP_ENVIRONMENT: development
+    <<: *dev
+    profiles: [full]
+    depends_on:
+      migrate: {condition: service_completed_successfully, required: false}
+      postgres: {condition: service_healthy, required: false}
+      kafka: {condition: service_healthy, required: false}
+      mongodb: {condition: service_healthy, required: false}
 
   postgres:
     image: postgres:18-alpine
-    profiles: [postgres]
+    profiles: [postgres, full]
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
@@ -68,7 +73,7 @@ services:
 
   redis:
     image: redis:8-alpine
-    profiles: [redis]
+    profiles: [redis, full]
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
@@ -79,7 +84,7 @@ services:
 
   mongodb:
     image: mongo:8
-    profiles: [mongodb]
+    profiles: [mongodb, full]
     ports:
       - "127.0.0.1:27017:27017"
     volumes:
@@ -93,7 +98,7 @@ services:
   # Single-node KRaft broker: localhost:9092 from the host, kafka:19092 from other containers.
   kafka:
     image: apache/kafka:4.1.1
-    profiles: [kafka]
+    profiles: [kafka, full]
     environment:
       KAFKA_NODE_ID: "1"
       KAFKA_PROCESS_ROLES: broker,controller
@@ -138,7 +143,7 @@ services:
   # and the realm in deploy/keycloak/realm.json is imported on start. Development only.
   keycloak:
     image: quay.io/keycloak/keycloak:26.4.0
-    profiles: [keycloak]
+    profiles: [keycloak, full]
     command: ["start-dev", "--import-realm"]
     environment:
       KC_HTTP_ENABLED: "true"

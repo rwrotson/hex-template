@@ -93,6 +93,14 @@ uv run python -m app.bootstrap.workers history --metrics-port 9101         # thi
 
 Create and complete a todo, then `GET /api/v1/todos/<uuid>/history` returns both events, newest first. For RabbitMQ use the `rabbitmq` profile with `APP_EVENTS__TRANSPORT=rabbitmq` and `APP_EVENTS__RABBITMQ_URL=amqp://app:app@localhost:5672/`. The [operations runbook](operations.md) covers failed events and recovery.
 
+## The whole stack in Docker
+
+```bash
+APP_ENV_FILE=deploy/dev/full.env docker compose -f compose.yml -f compose.dev.yml --profile full up --build --wait
+```
+
+Starts PostgreSQL, Redis, MongoDB, Kafka, Keycloak, the migrations, the API (JWT, GraphQL), the jobs worker, the relay and the history consumer. Request a token from Keycloak as in the JWT section, create and complete a todo, and read its history and a summary job. Tear it down with `docker compose -f compose.yml -f compose.dev.yml --profile full down -v`; see the [deployment guide](deployment.md).
+
 ## Quality checks
 
 ```bash
@@ -108,4 +116,4 @@ Tests run in parallel (pytest-xdist) and in random order (pytest-randomly prints
 
 ## Add a feature
 
-Start from the domain: entities and rules in `src/app/domain/<feature>/`. Put ports and use cases in `src/app/application/<feature>/`, an in-memory adapter in `src/app/adapters/outbound/memory/` (plus an SQL adapter in `sql/` and an Alembic revision if it needs storage), and a router package in `src/app/adapters/inbound/http/<feature>/` that uses `DishkaRoute` and `FromDishka`. Register providers in `src/app/bootstrap/ioc.py` and the router in `src/app/bootstrap/http.py`. Raise domain or application errors for expected failures; the error handlers render them as problem responses. See the [architecture guide](architecture.md) for the import rules and request flow.
+Start from the domain and work outward; the [adding a feature guide](adding_a_feature.md) lists every step, from `src/app/domain/<feature>/` to providers, migrations, `FEATURES` in `tests/test_architecture.py` and tests. See the [architecture guide](architecture.md) for the import rules and request flow.

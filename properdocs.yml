@@ -19,6 +19,7 @@ nav:
   - Getting Started: getting_started.md
   - Architecture: architecture.md
   - Components: components.md
+  - Adding a Feature: adding_a_feature.md
   - Observability: observability.md
   - Operations: operations.md
   - Deployment: deployment.md

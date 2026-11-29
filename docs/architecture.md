@@ -121,12 +121,7 @@ Delivery is therefore at least once, and every consumer must be idempotent. The 
 
 ## Adding a feature
 
-- Domain: entities and rules in `app/domain/<feature>/`, raising `InvalidInputError` or `InvalidStateError`.
-- Application: ports in `app/application/<feature>/ports.py` and use cases in `use_cases.py`. Express ports in domain terms, without driver types.
-- Adapters: an in-memory implementation in `app/adapters/outbound/memory/<feature>.py` (and an SQL one in `sql/<feature>.py` with a migration), a router package in `app/adapters/inbound/http/<feature>/`.
-- Bootstrap: providers in `app/bootstrap/ioc.py` and `include_router` in `app/bootstrap/http.py`.
-- Events: a wire contract in `app/adapters/wire/<feature>.py`, staged by the feature's SQL unit of work; a consumer is a handler in `app/adapters/inbound/events/<feature>.py` plus an entry in `CONSUMERS` (`app/bootstrap/workers.py`). See `docs/agents/features/events.md`.
-- Add the feature name to `FEATURES` in `tests/test_architecture.py`, the new modules to the import-linter layer contracts, and a contract test for each port with more than one adapter in `tests/contracts/`.
+Work from the domain outward: domain model, application ports and use cases, in-memory and storage adapters, inbound routers, bootstrap providers, migration, `FEATURES` in `tests/test_architecture.py` and tests. The steps are in the [adding a feature guide](adding_a_feature.md); event consumers are described in `docs/agents/features/events.md`.
 
 ## Background work
 

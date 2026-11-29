@@ -6,11 +6,19 @@ from typing import Final
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from app.config import AuthSettings, PostgresSettings, Settings, load_settings
+from app.config import (
+    AuthSettings,
+    JobsSettings,
+    PostgresSettings,
+    RedisSettings,
+    Settings,
+    load_settings,
+)
 from app.config.settings import env_fields
 
 ENV_EXAMPLE: Final[Path] = Path(__file__).parents[2] / ".env.example"
 DSN: Final[str] = "postgresql+psycopg://app:secret@localhost/app"
+REDIS_DSN: Final[str] = "redis://:secret@localhost:6379/0"
 
 
 def test_settings_use_code_defaults_and_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -84,6 +92,40 @@ def test_postgres_section_reads_nested_variables_and_hides_the_dsn(
 def test_postgres_dsn_requires_the_psycopg_driver() -> None:
     with pytest.raises(ValidationError, match=r"postgresql\+psycopg://"):
         PostgresSettings(dsn=SecretStr("postgresql://app@localhost/app"))
+
+
+def test_redis_and_jobs_sections_read_nested_variables_and_hide_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("APP_REDIS__DSN", REDIS_DSN)
+    monkeypatch.setenv("APP_REDIS__CACHE_TTL", "15")
+    monkeypatch.setenv("APP_JOBS__TRANSPORT", "rabbitmq")
+    monkeypatch.setenv("APP_JOBS__RABBITMQ_URL", "amqp://app:hidden@localhost/")
+
+    settings = load_settings()
+
+    assert settings.redis is not None
+    assert settings.jobs is not None
+    assert (settings.redis.cache_ttl, settings.jobs.transport) == (15, "rabbitmq")
+    assert settings.redis.dsn.get_secret_value() == REDIS_DSN
+    assert "secret" not in repr(settings.redis)
+    assert "hidden" not in repr(settings.jobs)
+
+
+def test_jobs_require_redis() -> None:
+    with pytest.raises(ValidationError, match="APP_REDIS__DSN"):
+        Settings(jobs=JobsSettings())
+
+    settings = Settings(jobs=JobsSettings(), redis=RedisSettings(dsn=SecretStr(REDIS_DSN)))
+
+    assert settings.jobs is not None
+
+
+def test_rabbitmq_transport_requires_the_url() -> None:
+    with pytest.raises(ValidationError, match="APP_JOBS__RABBITMQ_URL"):
+        JobsSettings(transport="rabbitmq")
+
+    assert JobsSettings().transport == "redis"
 
 
 def test_env_example_documents_every_setting() -> None:

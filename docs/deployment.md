@@ -7,7 +7,11 @@ cp .env.example .env
 docker compose -f compose.yml -f compose.dev.yml up --build
 ```
 
-The development stage installs all extras and the dev group, mounts `src/`, and reloads on code changes. It binds to host localhost. The default components are in memory, so no backing services are needed. `--profile postgres` also starts a PostgreSQL 18 container (`127.0.0.1:5432`, user, password and database `app`, data in the `postgres-data` volume). Inside the development container reach it as host `postgres`, for example `APP_POSTGRES__DSN=postgresql+psycopg://app:app@postgres:5432/app`; apply migrations with `docker compose -f compose.yml -f compose.dev.yml --profile postgres run --rm migrate`.
+The development stage installs all extras and the dev group, mounts `src/`, and reloads on code changes. It binds to host localhost. The default components are in memory, so no backing services are needed. `--profile postgres` also starts a PostgreSQL 18 container (`127.0.0.1:5432`, user, password and database `app`, data in the `postgres-data` volume). Inside the development container reach it as host `postgres`, for example `APP_POSTGRES__DSN=postgresql+psycopg://app:app@postgres:5432/app`; apply migrations with `docker compose -f compose.yml -f compose.dev.yml --profile postgres run --rm migrate`. `--profile redis` starts Redis 8 (`127.0.0.1:6379`, no password; inside the container the host is `redis`), and `--profile jobs` the Taskiq worker with hot-reloaded sources.
+
+## Jobs worker
+
+`compose.yml` has a `jobs` service (profile `jobs`, same image and hardening as the API) that runs `taskiq worker app.bootstrap.jobs:broker --workers 1`. It reads the same `.env` (`APP_REDIS__DSN`, `APP_JOBS__*`, `APP_POSTGRES__DSN`), so the image needs the `redis` extra (and `rabbitmq` for that transport). It serves Prometheus metrics on container port 9100 (not published), which its healthcheck polls; keep one process per container. Start it with `docker compose --profile jobs up -d jobs`.
 
 ## Release and VPS
 

@@ -1,7 +1,15 @@
 from collections.abc import AsyncIterator
 from uuid import UUID
 
-from dishka import AsyncContainer, Provider, Scope, from_context, make_async_container, provide
+from dishka import (
+    AsyncContainer,
+    Provider,
+    Scope,
+    collect,
+    from_context,
+    make_async_container,
+    provide,
+)
 
 from app.adapters.inbound.http.auth import Authenticator, LocalAuthenticator, RejectingAuthenticator
 from app.adapters.inbound.http.health import ReadinessProbe
@@ -19,7 +27,7 @@ from app.application.todos.use_cases import (
     ListTodos,
     RequestSummary,
 )
-from app.bootstrap.readiness import Readiness, ReadinessChecks
+from app.bootstrap.readiness import DependencyCheck, Readiness
 from app.config import Settings
 from app.domain.todos.model import Todo
 
@@ -36,16 +44,14 @@ class PlatformProvider(Provider):
             return LocalAuthenticator()
         return RejectingAuthenticator()
 
-    @provide(scope=Scope.APP)
-    def readiness_checks(self) -> ReadinessChecks:
-        """Check no dependency; component providers replace this with their checks."""
-        return ReadinessChecks(())
+    # Every component provider contributes its `DependencyCheck`s; the defaults have none.
+    checks = collect(DependencyCheck, scope=Scope.APP)
 
     @provide(scope=Scope.APP, provides=ReadinessProbe)
     async def readiness(
         self,
         settings: Settings,
-        checks: ReadinessChecks,
+        checks: list[DependencyCheck],
     ) -> AsyncIterator[Readiness]:
         """Check the configured dependencies; the in-memory defaults have none."""
         readiness = Readiness(
@@ -101,6 +107,14 @@ def make_container(settings: Settings, *extra: Provider) -> AsyncContainer:
         from app.bootstrap.postgres import PostgresProvider  # noqa: PLC0415 - lazy optional driver
 
         components.append(PostgresProvider())
+    if settings.redis is not None:
+        from app.bootstrap.redis import RedisProvider  # noqa: PLC0415 - lazy optional driver
+
+        components.append(RedisProvider())
+    if settings.jobs is not None:
+        from app.bootstrap.taskiq import JobsProvider  # noqa: PLC0415 - lazy optional driver
+
+        components.append(JobsProvider())
 
     return make_async_container(
         PlatformProvider(),

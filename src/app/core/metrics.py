@@ -34,6 +34,11 @@ DATABASE_DURATION: Final[Histogram] = Histogram(
     "Database operation duration by backend and operation",
     ["backend", "operation"],
 )
+JOBS: Final[Counter] = Counter(
+    "app_jobs_total",
+    "Background job executions by job name and outcome",
+    ["job", "status"],
+)
 
 
 @asynccontextmanager

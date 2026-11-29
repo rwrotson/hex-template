@@ -12,6 +12,7 @@ Each HTTP request receives a UUID `X-Request-ID`. A valid incoming UUID is prese
 | `app_dependency_available` | Latest readiness check of each configured dependency: 1 up, 0 down |
 | `app_database_operations_total` | Database adapter operations by backend, operation name and result |
 | `app_database_operation_duration_seconds` | Duration histogram for database adapter operations |
+| `app_jobs_total` | Background job executions by job name and outcome (`succeeded` or `unsuccessful`, which includes a skipped redelivery); exported by the Taskiq worker on port 9100 (`/metrics`), not by the API |
 
 The Prometheus client also exposes its default Python and process metrics. `/metrics` runs the same bounded, concurrent readiness checks as `/ready` before exporting, reusing a result younger than `APP_READINESS_CACHE_TTL`. Database adapters record operations with `observe_database_operation()` from `app.core.metrics`; the in-memory defaults record none. Avoid raw paths, IDs, query text, or user data in labels. `/metrics` shares the application port and must be restricted by the external reverse proxy. The production Compose file binds the application only to host localhost. The default container uses one worker, avoiding Prometheus multiprocess setup.
 

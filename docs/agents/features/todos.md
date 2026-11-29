@@ -6,9 +6,9 @@ The example feature; it shows every layer and is meant to be replaced.
 | --- | --- |
 | Domain | `src/app/domain/todos/model.py`: `Todo` (`create`, `complete`, `matches`), `TodoStatus`, `TodoEvent` |
 | Application | `src/app/application/todos/ports.py` (`TodoRepository`, `TodoUnitOfWork`, `TodoCache`, `TodoSummaryJobs`), `use_cases.py` (`CreateTodo`, `CompleteTodo`, `GetTodo`, `ListTodos`, `BuildSummary`, `RequestSummary`, `GetSummary`, feature errors) |
-| Outbound | `src/app/adapters/outbound/memory/todos.py`, `src/app/adapters/outbound/sql/todos.py` (`TodoRow`, `SQLTodoRepository`, `SQLTodoUnitOfWork`; migration `0002_todos`); cache and jobs use the generic `NullCache` and `InlineJobs` |
+| Outbound | `src/app/adapters/outbound/memory/todos.py`, `src/app/adapters/outbound/sql/todos.py` (`TodoRow`, `SQLTodoRepository`, `SQLTodoUnitOfWork`; migration `0002_todos`); cache and jobs use the generic `NullCache` and `InlineJobs`, or `JsonCache` and `RedisJobs` in `adapters/outbound/redis/` with Taskiq (see the [jobs guide](jobs.md)) |
 | Inbound | `src/app/adapters/inbound/http/todos/rest.py` (`/api/v1/todos`), `summaries.py` (`/api/v1/todo-summaries`) |
-| Bootstrap | `MemoryTodosProvider`, `TodosProvider` in `src/app/bootstrap/ioc.py`, `PostgresProvider` in `src/app/bootstrap/postgres.py`; routers in `src/app/bootstrap/http.py` |
+| Bootstrap | `MemoryTodosProvider`, `TodosProvider` in `src/app/bootstrap/ioc.py`, `PostgresProvider` in `src/app/bootstrap/postgres.py`, `RedisProvider` in `redis.py`, `JobsProvider` in `taskiq.py`; routers in `src/app/bootstrap/http.py` |
 
 - Creation is idempotent by the client-chosen UUID: same content returns the stored todo (200), other content raises `TodoIdConflictError` (409).
 - Completion takes `expected_version`; the use case checks it, and `replace()` checks it again when staging. Every change stages a `TodoEvent` in the same unit of work and invalidates the cache after commit.

@@ -39,6 +39,50 @@ class PostgresSettings(BaseModel):
         return dsn
 
 
+class RedisSettings(BaseModel):
+    """redis.asyncio client with a connection pool; the connection opens on first use."""
+
+    dsn: SecretStr = Field(description="Redis URL, for example redis://host:6379/0")
+    max_connections: int | None = Field(
+        default=None,
+        ge=1,
+        description="Connection pool limit; unbounded when unset",
+    )
+    socket_timeout: float = Field(default=5.0, gt=0, description="Seconds per Redis command")
+    socket_connect_timeout: float = Field(
+        default=5.0,
+        gt=0,
+        description="Seconds to connect to Redis",
+    )
+    cache_ttl: int = Field(default=60, ge=1, description="Seconds a cached entry stays valid")
+
+
+class JobsSettings(BaseModel):
+    """Taskiq background jobs; job state lives in Redis whichever transport carries the tasks."""
+
+    transport: Literal["redis", "rabbitmq"] = Field(
+        default="redis",
+        description="Broker that delivers tasks: Redis streams or RabbitMQ (extra rabbitmq)",
+    )
+    rabbitmq_url: SecretStr | None = Field(
+        default=None,
+        description="AMQP URL, amqp://user:pass@host:5672/; required for the rabbitmq transport",
+    )
+    ttl: int = Field(default=86400, ge=60, description="Seconds a job and its result are kept")
+    queue_name: str = Field(
+        default="app.taskiq",
+        min_length=1,
+        description="Queue or stream that carries the tasks",
+    )
+
+    @model_validator(mode="after")
+    def check_transport(self) -> Self:
+        """Require the AMQP URL for RabbitMQ."""
+        if self.transport == "rabbitmq" and self.rabbitmq_url is None:
+            raise ValueError("APP_JOBS__RABBITMQ_URL is required for the rabbitmq transport")
+        return self
+
+
 class Settings(BaseSettings):
     """Load application and optional component settings from the environment."""
 
@@ -101,6 +145,21 @@ class Settings(BaseSettings):
         default=None,
         description="PostgreSQL storage; todos stay in process memory when unset",
     )
+    redis: RedisSettings | None = Field(
+        default=None,
+        description="Redis todo cache and job state; no caching when unset",
+    )
+    jobs: JobsSettings | None = Field(
+        default=None,
+        description="Taskiq background jobs (requires redis); summaries run inline when unset",
+    )
+
+    @model_validator(mode="after")
+    def check_jobs(self) -> Self:
+        """Require Redis for jobs, which keep their state there."""
+        if self.jobs is not None and self.redis is None:
+            raise ValueError("APP_REDIS__DSN is required when APP_JOBS__* is configured")
+        return self
 
     @model_validator(mode="after")
     def check_production(self) -> Self:

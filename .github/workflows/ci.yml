@@ -52,7 +52,7 @@ jobs:
           enable-cache: true
           cache-suffix: lowest
       - run: uv venv
-      - run: uv pip install --resolution lowest-direct --group dev -e ".[postgres]"
+      - run: uv pip install --resolution lowest-direct --group dev -e ".[postgres,redis]"
       - run: .venv/bin/pytest --no-cov -W default::DeprecationWarning
 
   integration:
@@ -71,8 +71,18 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     env:
       APP_POSTGRES__DSN: postgresql+psycopg://app:app@127.0.0.1:5432/app_test
+      APP_REDIS__DSN: redis://127.0.0.1:6379/0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0

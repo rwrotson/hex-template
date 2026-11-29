@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import (
 
 from app.adapters.outbound.sql.todos import SQLTodoUnitOfWork
 from app.application.todos.ports import TodoUnitOfWork
-from app.bootstrap.readiness import DependencyCheck, ReadinessChecks
+from app.bootstrap.readiness import DependencyCheck
 from app.config import PostgresSettings, Settings
 
 # Outbox rows are staged only when an events component is configured; none exists yet.
@@ -62,11 +62,11 @@ class PostgresProvider(Provider):
         return SQLTodoUnitOfWork(session, stage_events=STAGE_EVENTS)
 
     @provide(scope=Scope.APP)
-    def readiness_checks(self, engine: AsyncEngine) -> ReadinessChecks:
+    def postgres_check(self, engine: AsyncEngine) -> DependencyCheck:
         """Probe the migrated schema, so an unmigrated database reads as not ready."""
 
         async def probe() -> None:
             async with engine.connect() as connection:
                 await connection.execute(text("SELECT 1 FROM alembic_version"))
 
-        return ReadinessChecks((DependencyCheck("postgres", probe),))
+        return DependencyCheck("postgres", probe)

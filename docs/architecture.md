@@ -9,7 +9,7 @@ The service follows ports and adapters (hexagonal architecture). Business rules 
 | Domain | `app/domain/` | Entities, value rules and domain events (`Todo`, `TodoEvent`); `DomainError` kinds | Standard library |
 | Application | `app/application/` | Use cases, ports (`Protocol` interfaces such as `UnitOfWork`, `Jobs`, `TodoUnitOfWork`), `ApplicationError` kinds | Domain, standard library |
 | Inbound adapters | `app/adapters/inbound/` | Drive use cases: the HTTP adapter (`http/`) with wire schemas, problem details, middleware, auth, pagination and routers | Application, domain, `config`, `core` |
-| Outbound adapters | `app/adapters/outbound/` | Implement ports: `memory/` (todo unit of work, null cache, inline jobs) and `sql/` (PostgreSQL, extra `postgres`) | Application, domain, `config`, `core` |
+| Outbound adapters | `app/adapters/outbound/` | Implement ports: `memory/` (todo unit of work, null cache, inline jobs) and `sql/` (PostgreSQL, extra `postgres`), `redis/` (cache and job state, extra `redis`) and `taskiq.py` (job broker and submission) | Application, domain, `config`, `core` |
 | Bootstrap | `app/bootstrap/` | Composition root: dishka providers (`ioc.py`), readiness checks (`readiness.py`), the FastAPI factory (`http.py`) | Everything |
 | Configuration | `app/config/` | Typed Pydantic Settings and environment loading | Nothing from the application |
 | Operational support | `app/core/` | Logging, Prometheus metrics, OpenTelemetry tracing | Nothing from the application; no FastAPI, Starlette or dishka |
@@ -40,6 +40,8 @@ Import-linter checks the layer rules with `uv run poe lint-imports`; contracts a
 | --- | --- | --- |
 | `PlatformProvider` | app | `Settings` (from context), `Authenticator`, `ReadinessProbe` |
 | `MemoryTodosProvider` | app / request | `MemoryTodoStore`, `TodoUnitOfWork`, `TodoCache`, `TodoSummaryJobs` |
+| `RedisProvider` | app | Only when `settings.redis` is set (lazy import): Redis client, `TodoCache` (replacing `NullCache`), `redis` readiness check |
+| `JobsProvider` | app | Only when `settings.jobs` is set (lazy import): `JobsRuntime` (Taskiq broker), `TodoSummaryJobs` (`RedisJobs`, replacing `InlineJobs`), `jobs` readiness check |
 | `PostgresProvider` | app / request | Only when `settings.postgres` is set (lazy import): engine, sessionmaker, session, `TodoUnitOfWork` (replacing the memory one), `postgres` readiness check |
 | `TodosProvider` | request | Todo use cases |
 
@@ -82,11 +84,11 @@ Routes depend on `CurrentPrincipal`, which asks the `Authenticator` for a `Princ
 - Events (`TodoEvent`) are staged in the same unit of work as the change they describe. The in-memory unit of work keeps them in `MemoryTodoStore.events`.
 - `SQLUnitOfWork` (`app/adapters/outbound/sql/unit_of_work.py`) begins a database transaction on entry, rolls it back on exit unless the use case committed, and writes outbox rows through `stage()` with the current trace context. Rows are staged only when an events component is configured, so a deployment without a relay does not grow the outbox; no such component exists yet, so `PostgresProvider` passes `stage_events=False`. The `outbox` and `event_quarantine` tables are still created by the platform migration.
 - `SQLTodoRepository.insert()` uses `INSERT ... ON CONFLICT DO NOTHING RETURNING id` and `replace()` an `UPDATE ... WHERE version = :expected RETURNING id`, so idempotency and optimistic concurrency hold under concurrent requests. Statements run in the unit of work's transaction, so `get()` and `page()` see its own changes.
-- Summary jobs are addressed by a client-chosen UUID and owned by the principal's subject. `InlineJobs` runs the job when it is requested, each run in its own request scope; jobs of another owner are reported as missing.
+- Summary jobs are addressed by a client-chosen UUID and owned by the principal's subject. `InlineJobs` runs the job when it is requested, each run in its own request scope; jobs of another owner are reported as missing. With `APP_JOBS__*` configured, `RedisJobs` records the job in Redis (owner, status, result, TTL) and submits a Taskiq task under a short submission lease, so a retried request submits once; the worker (`app.bootstrap.jobs:broker`) claims a run lease, retries the computation, stores the result and counts `app_jobs_total`. The trace context travels in the task arguments. The agent guide is `docs/agents/features/jobs.md`.
 
 ## Readiness
 
-`/live` never checks dependencies. `/ready` and `/metrics` call `Readiness.status()` (`app/bootstrap/readiness.py`), which runs every named `DependencyCheck` concurrently with `APP_READINESS_TIMEOUT`, reuses the result for `APP_READINESS_CACHE_TTL` seconds, and sets the `app_dependency_available` gauge. The in-memory defaults have no checks, so `/ready` returns `{"status": "ok", "dependencies": {}}`; with PostgreSQL configured the `postgres` check runs `SELECT 1 FROM alembic_version`, so an unmigrated database is reported unavailable (503). A dependency outage affects `/ready`, never `/live` or process startup.
+`/live` never checks dependencies. `/ready` and `/metrics` call `Readiness.status()` (`app/bootstrap/readiness.py`), which runs every named `DependencyCheck` concurrently with `APP_READINESS_TIMEOUT`, reuses the result for `APP_READINESS_CACHE_TTL` seconds, and sets the `app_dependency_available` gauge. Every enabled component contributes its own `DependencyCheck`s (dishka `collect`), so several components are checked together. The in-memory defaults have no checks, so `/ready` returns `{"status": "ok", "dependencies": {}}`; with PostgreSQL configured the `postgres` check runs `SELECT 1 FROM alembic_version`, so an unmigrated database is reported unavailable (503); `redis` pings Redis and `jobs` connects the broker the API submits to. A dependency outage affects `/ready`, never `/live` or process startup.
 
 ## Adding a feature
 

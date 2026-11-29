@@ -1,6 +1,6 @@
 # hex-template
 
-A GitHub template for a typed FastAPI service built with ports and adapters (hexagonal architecture) and [dishka](https://dishka.readthedocs.io/) dependency injection. The domain and application layers use only the standard library, every port has an in-memory adapter, and the service starts without credentials or external services. PostgreSQL storage with migrations is an opt-in component (`postgres` extra).
+A GitHub template for a typed FastAPI service built with ports and adapters (hexagonal architecture) and [dishka](https://dishka.readthedocs.io/) dependency injection. The domain and application layers use only the standard library, every port has an in-memory adapter, and the service starts without credentials or external services. PostgreSQL storage with migrations (`postgres` extra) and a Redis cache with Taskiq background jobs (`redis` extra, `rabbitmq` for the RabbitMQ job transport) are opt-in components.
 
 ## What Is Included
 
@@ -101,6 +101,19 @@ uv run poe test-live      # tests/integration; needs the DSN, truncates todos an
 
 `/ready` lists `postgres` and returns 503 until the database is migrated and reachable; `/live` and startup never depend on it. `APP_ENVIRONMENT=production` requires the DSN.
 
+## Redis and background jobs
+
+Without Redis nothing is cached and the summary job runs inline. With the `redis` extra:
+
+```bash
+docker compose -f compose.yml -f compose.dev.yml --profile redis up -d redis
+export APP_REDIS__DSN=redis://localhost:6379/0                 # todo cache, job state, `redis` in /ready
+export APP_JOBS__TRANSPORT=redis                               # any APP_JOBS__* variable enables Taskiq jobs
+uv run taskiq worker app.bootstrap.jobs:broker --workers 1     # separate process; metrics on :9100
+```
+
+`POST /api/v1/todo-summaries` then enqueues the job and `GET /api/v1/todo-summaries/{id}` reports `queued`, `running`, `succeeded` or `failed`. Keep one worker process, because the Prometheus client is not multiprocess. `/ready` lists `redis` and `jobs`; a Redis outage turns `/ready` into 503, cache reads degrade to misses, and `/live` stays up. Jobs require `APP_REDIS__DSN`; set `APP_JOBS__TRANSPORT=rabbitmq` and `APP_JOBS__RABBITMQ_URL` (extra `rabbitmq`) to carry the tasks over RabbitMQ. The live Redis tests run with `poe test-live` when `APP_REDIS__DSN` is set (they are skipped otherwise).
+
 ## Docs
 
 ```bash
@@ -125,7 +138,7 @@ Bump type is inferred automatically: `fix:` → patch, `feat:` → minor, `feat!
 
 ## Configuration
 
-`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Nested sections use `__`, for example `APP_AUTH__DISABLED`. `APP_AUTH__DISABLED=true` is for development only; `Settings` rejects it when `APP_ENVIRONMENT=production`. PostgreSQL is enabled by `APP_POSTGRES__DSN` and tuned with `APP_POSTGRES__POOL_SIZE`, `MAX_OVERFLOW`, `POOL_TIMEOUT` and `CONNECT_TIMEOUT`; production requires it. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
+`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Nested sections use `__`, for example `APP_AUTH__DISABLED`. `APP_AUTH__DISABLED=true` is for development only; `Settings` rejects it when `APP_ENVIRONMENT=production`. PostgreSQL is enabled by `APP_POSTGRES__DSN` and tuned with `APP_POSTGRES__POOL_SIZE`, `MAX_OVERFLOW`, `POOL_TIMEOUT` and `CONNECT_TIMEOUT`; production requires it. Redis is enabled by `APP_REDIS__DSN` (pool, timeouts and `CACHE_TTL` under `APP_REDIS__`); background jobs by any `APP_JOBS__` variable (`TRANSPORT`, `RABBITMQ_URL`, `TTL`, `QUEUE_NAME`) and require Redis. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
 
 ## Credentials
 
@@ -140,24 +153,42 @@ The SQLAlchemy URL of the application database, `postgresql+psycopg://USER:PASSW
 3. Install the extra (`uv sync --extra postgres`, or `UV_SYNC_EXTRAS=--extra postgres` for the release image) and run `uv run poe migrate`.
 4. Check `/ready`: it reports `postgres` as `ok` once the database is reachable and migrated. For local development the `postgres` Compose profile uses `postgresql+psycopg://app:app@localhost:5432/app`; never reuse that password elsewhere.
 
+### `APP_REDIS__DSN`
+
+The URL of the Redis server, `redis://[:PASSWORD@]HOST:6379/DB` (`rediss://` for TLS). It may contain the password.
+
+1. Provision Redis (managed service or `redis-server --requirepass ...`) and generate the password with `openssl rand -base64 24`; URL-encode special characters in it.
+2. Put the URL in the untracked `.env` or your secret store as `APP_REDIS__DSN=...`; jobs and the worker use the same value.
+3. Install the extra (`uv sync --extra redis`, or `UV_SYNC_EXTRAS=--extra redis` for the release image).
+4. Check `/ready`: it reports `redis` as `ok`. For local development the `redis` Compose profile uses `redis://localhost:6379/0` without a password; never expose it beyond localhost.
+
+### `APP_JOBS__RABBITMQ_URL`
+
+The AMQP URL, `amqp://USER:PASSWORD@HOST:5672/VHOST`, needed only when `APP_JOBS__TRANSPORT=rabbitmq`.
+
+1. Create a RabbitMQ user and virtual host for the application (`rabbitmqctl add_user app '...'`, `rabbitmqctl add_vhost app`, `rabbitmqctl set_permissions -p app app ".*" ".*" ".*"`); generate the password with `openssl rand -base64 24` and URL-encode special characters.
+2. Put the URL in the untracked `.env` or your secret store as `APP_JOBS__RABBITMQ_URL=...`, for both the API and the worker.
+3. Install the extras (`uv sync --extra redis --extra rabbitmq`); job state still lives in Redis.
+4. Start the worker and check that `/ready` reports `jobs` as `ok`.
+
 ## Project Structure
 
 ```text
 src/app/domain/                 entities, rules, domain events and domain errors
 src/app/application/            use cases, ports (Protocol interfaces) and application errors
 src/app/adapters/inbound/http/  routers, wire schemas, problem details, middleware, auth, pagination
-src/app/adapters/outbound/      port implementations (memory/: todo unit of work, null cache, inline jobs; sql/: PostgreSQL)
+src/app/adapters/outbound/      port implementations (memory/: todo unit of work, null cache, inline jobs; sql/: PostgreSQL; redis/: cache and job state; taskiq.py: broker and job submission)
 src/app/bootstrap/              dishka providers, readiness checks, FastAPI factory
 src/app/config/                 Pydantic Settings with environment overrides and code defaults
 src/app/core/                   logs, metrics, tracing
 compose.yml                     production VPS service
-compose.dev.yml                 development override with hot reload and the postgres profile
+compose.dev.yml                 development override with hot reload and the postgres and redis profiles; `jobs` worker service in both files (profile `jobs`)
 migrations/, alembic.ini        Alembic environment and revisions (0001_platform, 0002_todos)
 ```
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs on every push and pull request. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a PostgreSQL integration job (migrations, `alembic check`, live tests), package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
+`.github/workflows/ci.yml` runs on every push and pull request. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a PostgreSQL and Redis integration job (migrations, `alembic check`, live tests), package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
 
 `.github/workflows/release.yml` runs on version tags (`v*`) or via `workflow_dispatch`. It runs CI first and checks that the tag matches the project version. Tags then publish an amd64/arm64 image to GHCR and the ProperDocs site to GitHub Pages; manual runs only build and scan the image. Set Pages Source to **GitHub Actions** and allow `v*` tags in the `github-pages` environment.
 
@@ -170,7 +201,7 @@ cp .env.example .env
 docker compose -f compose.yml -f compose.dev.yml up --build
 ```
 
-With the `postgres` profile Compose also starts a development PostgreSQL. For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Remove `APP_AUTH__DISABLED` from the production `.env`. Set the repository variable `UV_SYNC_EXTRAS` (for example `--extra postgres`, required in production) before tagging, and run `docker compose --profile migrate run --rm migrate` to apply migrations. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
+With the `postgres` and `redis` profiles Compose also starts a development PostgreSQL and Redis; the `jobs` profile starts the Taskiq worker (needs `APP_REDIS__DSN` and `APP_JOBS__*` in `.env` and the `redis` extra in the image). For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Remove `APP_AUTH__DISABLED` from the production `.env`. Set the repository variable `UV_SYNC_EXTRAS` (for example `--extra postgres --extra redis`; `postgres` is required in production) before tagging, and run `docker compose --profile migrate run --rm migrate` to apply migrations. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
 
 ## Using This Template
 
@@ -187,6 +218,7 @@ The `todos` feature is meant to be copied, then deleted. When your first real fe
 
 - `src/app/domain/todos/`, `src/app/application/todos/`, `src/app/adapters/inbound/http/todos/`, and `src/app/adapters/outbound/memory/todos.py`
 - `src/app/adapters/outbound/sql/todos.py`, `migrations/versions/0002_todos.py` (add a revision that drops the table), `src/app/bootstrap/postgres.py` todo parts, and the todo parts of `tests/integration/`
+- the summary job parts of `src/app/bootstrap/taskiq.py`, `src/app/bootstrap/jobs.py` and the todo cache in `src/app/bootstrap/redis.py`
 - `MemoryTodosProvider` and `TodosProvider` in `src/app/bootstrap/ioc.py` and the todo `include_router` lines in `src/app/bootstrap/http.py`
 - the todo layer contracts in `pyproject.toml` and `todos` in `FEATURES` in `tests/test_architecture.py`
 - `tests/domain/test_todos.py`, `tests/application/test_todos.py`, `tests/adapters/inbound/http/test_todos.py`, `tests/adapters/outbound/memory/test_todos.py`, `tests/contracts/todo_unit_of_work.py`, and the todo routes in the other HTTP tests

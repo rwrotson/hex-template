@@ -2,7 +2,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from typing import NewType, final
+from typing import final
 
 from app.core.metrics import DEPENDENCY_AVAILABLE
 
@@ -14,9 +14,6 @@ class DependencyCheck:
 
     name: str
     probe: Callable[[], Awaitable[object]]
-
-
-ReadinessChecks = NewType("ReadinessChecks", tuple[DependencyCheck, ...])
 
 
 @final

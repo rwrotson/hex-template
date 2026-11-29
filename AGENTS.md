@@ -90,6 +90,7 @@ Dependencies point inward: inbound adapters → application → domain ← outbo
 | Working in `src/app/core/` (logging, metrics, tracing) | [Core guide](docs/agents/src/app/core.md) |
 | Working in `tests/` | [Test guide](docs/agents/tests.md) |
 | Working in `docs/`, `properdocs.yml`, or public docstrings | [Docs guide](docs/agents/docs.md) |
+| Redis cache, Taskiq jobs, the worker, `app_jobs_total` | [Jobs guide](docs/agents/features/jobs.md) |
 | ORM models, `migrations/`, Alembic | [Migrations guide](docs/agents/migrations.md) |
 | Dependencies, extras, `pyproject.toml`, `uv.lock` | [Dependency guide](docs/agents/pyproject.md) |
 | CI, releases, Dependabot | [GitHub guide](docs/agents/github.md) |

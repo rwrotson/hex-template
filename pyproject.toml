@@ -43,6 +43,14 @@ postgres = [
     "psycopg[binary]>=3.3.6",
     "sqlalchemy[asyncio]>=2.1.4",
 ]
+redis = [
+    "redis>=8.2.0",
+    "taskiq>=0.13.0",
+    "taskiq-redis>=1.2.4",
+]
+rabbitmq = [
+    "taskiq-aio-pika>=0.6.1",
+]
 
 [dependency-groups]
 dev = [
@@ -277,6 +285,11 @@ forbidden_modules = [
     "sqlalchemy",
     "psycopg",
     "alembic",
+    "redis",
+    "taskiq",
+    "taskiq_redis",
+    "taskiq_aio_pika",
+    "aio_pika",
 ]
 
 [[tool.importlinter.contracts]]
@@ -300,6 +313,11 @@ forbidden_modules = [
     "sqlalchemy",
     "psycopg",
     "alembic",
+    "redis",
+    "taskiq",
+    "taskiq_redis",
+    "taskiq_aio_pika",
+    "aio_pika",
 ]
 
 [[tool.importlinter.contracts]]
@@ -348,10 +366,24 @@ layers = ["rest | summaries"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+name = "Outbound adapter packages layers"
+type = "layers"
+containers = ["app.adapters.outbound"]
+layers = ["taskiq", "memory | redis | sql"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
 name = "In-memory adapters are independent"
 type = "layers"
 containers = ["app.adapters.outbound.memory"]
 layers = ["cache | jobs | todos"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Redis adapters are independent"
+type = "layers"
+containers = ["app.adapters.outbound.redis"]
+layers = ["cache | jobs"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -386,7 +418,7 @@ exhaustive = true
 name = "Bootstrap modules layers"
 type = "layers"
 containers = ["app.bootstrap"]
-layers = ["http", "ioc", "postgres", "readiness"]
+layers = ["http | jobs", "ioc", "postgres | redis | taskiq", "readiness"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -404,9 +436,15 @@ forbidden_modules = [
     "annotated_doc",
     "annotated_types",
     "anyio",
+    "aiohappyeyeballs",
+    "aiohttp",
+    "aiormq",
+    "aiosignal",
     "argcomplete",
     "asgiref",
     "ast_serialize",
+    "attr",
+    "attrs",
     "babel",
     "backrefs",
     "certifi",
@@ -423,6 +461,7 @@ forbidden_modules = [
     "dotenv",
     "execnet",
     "filelock",
+    "frozenlist",
     "ghp_import",
     "google",
     "greenlet",
@@ -447,17 +486,21 @@ forbidden_modules = [
     "mkdocs_autorefs",
     "mkdocs_get_deps",
     "mkdocstrings_handlers",
+    "multidict",
     "mypy_extensions",
     "nodeenv",
     "packaging",
     "paginate",
+    "pamqp",
     "pastel",
     "pathspec",
     "platformdirs",
     "pluggy",
     "prompt_toolkit",
+    "propcache",
     "psycopg_binary",
     "pydantic_core",
+    "pycron",
     "pygments",
     "pymdownx",
     "python_discovery",
@@ -465,6 +508,7 @@ forbidden_modules = [
     "requests",
     "rich",
     "six",
+    "taskiq_dependencies",
     "termcolor",
     "tomlkit",
     "truststore",
@@ -477,6 +521,7 @@ forbidden_modules = [
     "wrapt",
     "yaml",
     "yaml_env_tag",
+    "yarl",
 ]
 # Direct dependencies import them internally.
 allow_indirect_imports = true

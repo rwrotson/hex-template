@@ -37,3 +37,17 @@ services:
     profiles: [migrate]
     restart: "no"
     command: ["alembic", "upgrade", "head"]
+
+  jobs:
+    <<: *app
+    profiles: [jobs]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # One process: the Prometheus client is not multiprocess and the metrics port is fixed (9100).
+    command: ["taskiq", "worker", "app.bootstrap.jobs:broker", "--workers", "1"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9100/metrics', timeout=2)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 15s

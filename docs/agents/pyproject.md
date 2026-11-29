@@ -1,6 +1,6 @@
 # Dependencies
 
-- Put runtime imports in `[project].dependencies` (FastAPI, Pydantic, dishka, structlog, Prometheus, OpenTelemetry), drivers of optional components in their own extra, development tools in the `dev` group, and documentation tools in the `docs` group. The `postgres` extra (SQLAlchemy asyncio, psycopg binary, Alembic) is the only extra so far; the CI `lowest` job installs it, and `uv sync --all-extras` includes it.
+- Put runtime imports in `[project].dependencies` (FastAPI, Pydantic, dishka, structlog, Prometheus, OpenTelemetry), drivers of optional components in their own extra, development tools in the `dev` group, and documentation tools in the `docs` group. Extras: `postgres` (SQLAlchemy asyncio, psycopg binary, Alembic), `redis` (redis, taskiq, taskiq-redis) and `rabbitmq` (taskiq-aio-pika; the faststream part joins it with the events component). The CI `lowest` job installs `postgres` and `redis`, and `uv sync --all-extras` includes it.
 - Change dependencies through uv (`uv add`, `uv remove`) so `pyproject.toml` and `uv.lock` change together. Verify the lock with `uv sync --locked --all-extras --all-groups`.
 - Raise a direct dependency's lower bound when code needs a newer API. Verify new or upgraded dependencies against their declared lower bounds and the CI `lowest` job; the locked environment alone does not check them.
 - A new optional component needs its own extra; a configured component requires its extra, and the base install stays usable without any of them.

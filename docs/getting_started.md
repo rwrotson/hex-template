@@ -44,13 +44,24 @@ uv run poe test-live    # tests/integration against that database; truncates tod
 
 `poe test-live` fails with a usage error when `APP_POSTGRES__DSN` is unset. Use a throwaway database for it, and stop the container with `docker compose -f compose.yml -f compose.dev.yml --profile postgres down`.
 
+## Redis and jobs
+
+```bash
+docker compose -f compose.yml -f compose.dev.yml --profile redis up -d redis
+export APP_REDIS__DSN=redis://localhost:6379/0 APP_JOBS__TRANSPORT=redis   # or set them in .env
+uv run poe serve                                                           # /ready lists redis and jobs
+uv run taskiq worker app.bootstrap.jobs:broker --workers 1                 # in a second terminal
+```
+
+Post `{"id": "<uuid>"}` to `/api/v1/todo-summaries` and poll `GET /api/v1/todo-summaries/<uuid>` until it is `succeeded`. The Redis part of `poe test-live` is skipped when `APP_REDIS__DSN` is unset; stop the container with `docker compose -f compose.yml -f compose.dev.yml --profile redis down`.
+
 ## Quality checks
 
 ```bash
 uv run poe check         # fmt-check, lint, lint-imports, typecheck, test
 uv run poe quick         # lint, lint-imports, typecheck
 uv run poe test-fast     # tests without coverage
-uv run poe test-live     # PostgreSQL integration tests (needs APP_POSTGRES__DSN)
+uv run poe test-live     # PostgreSQL and Redis integration tests (needs APP_POSTGRES__DSN; Redis tests need APP_REDIS__DSN)
 uv run --all-extras --group docs properdocs build --strict
 uv run pre-commit install
 ```

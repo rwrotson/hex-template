@@ -16,6 +16,17 @@ services:
       target: development
     image: hex-app:dev
 
+  jobs:
+    build:
+      context: .
+      target: development
+    image: hex-app:dev
+    read_only: false
+    volumes:
+      - ./src:/app/src
+    environment:
+      APP_ENVIRONMENT: development
+
   postgres:
     image: postgres:18-alpine
     profiles: [postgres]
@@ -29,6 +40,17 @@ services:
       - postgres-data:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    profiles: [redis]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10

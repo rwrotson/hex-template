@@ -70,6 +70,59 @@ def test_production_rejects_disabled_auth() -> None:
     assert Settings(environment="development", auth=AuthSettings(disabled=True)).auth.disabled
 
 
+JWT: Final[dict[str, str]] = {
+    "issuer": "https://idp.example.com/realms/app",
+    "jwks_url": "http://idp:8080/realms/app/protocol/openid-connect/certs",
+    "audience": "app-api",
+}
+
+
+def test_jwt_is_configured_by_issuer_jwks_url_and_audience() -> None:
+    assert not AuthSettings().jwt_configured
+    assert AuthSettings.model_validate(JWT).jwt_configured
+
+
+@pytest.mark.parametrize("missing", ["issuer", "jwks_url", "audience"])
+def test_jwt_identifiers_are_all_or_nothing(missing: str) -> None:
+    partial = {name: value for name, value in JWT.items() if name != missing}
+
+    with pytest.raises(ValidationError, match="must be set together"):
+        AuthSettings.model_validate(partial)
+
+
+def test_jwt_cannot_be_combined_with_disabled_auth() -> None:
+    with pytest.raises(ValidationError, match="cannot be combined"):
+        AuthSettings.model_validate({"disabled": True, **JWT})
+
+
+def test_jwks_url_must_be_http() -> None:
+    with pytest.raises(ValidationError, match="http"):
+        AuthSettings.model_validate({**JWT, "jwks_url": "file:///etc/keys"})
+
+
+def test_jwt_settings_load_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("APP_AUTH__ISSUER", JWT["issuer"])
+    monkeypatch.setenv("APP_AUTH__JWKS_URL", JWT["jwks_url"])
+    monkeypatch.setenv("APP_AUTH__AUDIENCE", JWT["audience"])
+    monkeypatch.setenv("APP_AUTH__JWKS_MAX_AGE", "60")
+
+    auth = Settings().auth
+
+    assert auth.jwt_configured
+    assert auth.jwks_max_age == 60
+    assert (auth.jwks_timeout, auth.jwks_unknown_key_interval) == (5.0, 2.0)
+
+
+def test_production_allows_jwt_without_disabled_auth() -> None:
+    settings = Settings(
+        environment="production",
+        auth=AuthSettings.model_validate(JWT),
+        postgres=PostgresSettings(dsn=SecretStr(DSN)),
+    )
+
+    assert settings.auth.jwt_configured
+
+
 def test_production_requires_postgres() -> None:
     with pytest.raises(ValidationError, match="APP_POSTGRES__DSN"):
         Settings(environment="production")

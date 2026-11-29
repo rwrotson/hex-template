@@ -105,6 +105,15 @@ def history_enabled(settings: Settings) -> bool:
     return settings.mongodb is not None and settings.events is not None
 
 
+def api_providers(settings: Settings) -> list[Provider]:
+    """Return the providers only the HTTP API needs: the JWT verifier when it is configured."""
+    if not settings.auth.jwt_configured:
+        return []
+    from app.bootstrap.auth import JWTProvider  # noqa: PLC0415 - lazy optional driver
+
+    return [JWTProvider()]
+
+
 def make_container(settings: Settings, *extra: Provider) -> AsyncContainer:
     """Assemble the providers for `settings`; `extra` providers override earlier ones."""
     components: list[Provider] = []

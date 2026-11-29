@@ -13,6 +13,6 @@ The example feature; it shows every layer and is meant to be replaced.
 
 - Creation is idempotent by the client-chosen UUID: same content returns the stored todo (200), other content raises `TodoIdConflictError` (409).
 - Completion takes `expected_version`; the use case checks it, and `replace()` checks it again when staging. Every change stages a `TodoEvent` in the same unit of work and invalidates the cache after commit.
-- Scopes: `todos:read`, `todos:write`, `jobs:manage`. Summary jobs belong to the principal's subject.
+- Scopes: `todos:read` (list, get, history), `todos:write` (create, complete), `jobs:manage` (summaries). Summary jobs belong to the principal's subject. The scope names are granted by the identity provider (`deploy/keycloak/realm.json` in development) as the `scope` claim; keep the realm, README scope table and routers in step when a scope changes.
 - `tests/contracts/todo_unit_of_work.py` defines the unit-of-work contract (commit visibility, rollback, duplicate insert, versioned replace, ordering, counts); `tests/adapters/outbound/memory/test_todos.py` runs it against the in-memory adapter and `tests/integration/test_sql_todos.py` against PostgreSQL (live only). Every new `TodoUnitOfWork` implementation runs it too.
 - Tests per layer: `tests/domain/test_todos.py`, `tests/application/test_todos.py`, `tests/adapters/inbound/http/test_todos.py`.

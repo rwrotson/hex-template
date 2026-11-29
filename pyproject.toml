@@ -58,6 +58,10 @@ kafka = [
 mongodb = [
     "pymongo>=4.20.2",
 ]
+jwt = [
+    "httpx2>=2.13.1",
+    "pyjwt[crypto]>=2.15.1",
+]
 
 [dependency-groups]
 dev = [
@@ -301,6 +305,9 @@ forbidden_modules = [
     "aiokafka",
     "pymongo",
     "bson",
+    "jwt",
+    "httpx2",
+    "cryptography",
 ]
 
 [[tool.importlinter.contracts]]
@@ -333,6 +340,9 @@ forbidden_modules = [
     "aiokafka",
     "pymongo",
     "bson",
+    "jwt",
+    "httpx2",
+    "cryptography",
 ]
 
 [[tool.importlinter.contracts]]
@@ -391,7 +401,7 @@ exhaustive = true
 name = "HTTP adapter modules layers"
 type = "layers"
 containers = ["app.adapters.inbound.http"]
-layers = ["todos", "errors | health | middleware | pagination", "auth | problems"]
+layers = ["todos", "errors | health | jwt_verifier | middleware | pagination", "auth | problems"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -457,7 +467,7 @@ containers = ["app.bootstrap"]
 layers = [
     "http | jobs | workers",
     "ioc",
-    "events | mongodb | postgres | redis | taskiq",
+    "auth | events | mongodb | postgres | redis | taskiq",
     "readiness",
 ]
 exhaustive = true
@@ -494,8 +504,10 @@ forbidden_modules = [
     "cfgv",
     "charset_normalizer",
     "click",
+    "cffi",
     "colorama",
     "coverage",
+    "cryptography",
     "csscompressor",
     "dateutil",
     "decli",
@@ -546,6 +558,7 @@ forbidden_modules = [
     "psycopg_binary",
     "pydantic_core",
     "pycron",
+    "pycparser",
     "pygments",
     "pymdownx",
     "python_discovery",

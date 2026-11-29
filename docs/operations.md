@@ -4,7 +4,7 @@
 
 A deployment with events runs the API, one or more `relay` workers and one worker per consumer (`history`), all from the same image and `.env`. Apply migrations (`docker compose --profile migrate run --rm migrate`) before starting or upgrading any of them. Send SIGTERM to stop a worker and allow its grace period: the relay finishes the current batch, a consumer stops taking messages and releases the one it is handling.
 
-Readiness is checked per process. The API's `/ready` covers PostgreSQL, Redis, jobs and MongoDB when they are configured, but not the event broker: writes go to the outbox, so a broker outage only delays events. A worker keeps `/tmp/app-worker-ready` while the dependencies it needs answer (relay: PostgreSQL and the broker; `history`: also MongoDB) and exposes `app_dependency_available` on its metrics port 9100. Keep `/metrics` and port 9100 on the monitoring network.
+Readiness is checked per process. The API's `/ready` covers PostgreSQL, Redis, jobs, MongoDB and the JWKS (`auth`) when they are configured, but not the event broker: writes go to the outbox, so a broker outage only delays events. A worker keeps `/tmp/app-worker-ready` while the dependencies it needs answer (relay: PostgreSQL and the broker; `history`: also MongoDB) and exposes `app_dependency_available` on its metrics port 9100. Keep `/metrics` and port 9100 on the monitoring network.
 
 ## Delivery and recovery
 

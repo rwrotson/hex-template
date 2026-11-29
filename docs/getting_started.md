@@ -31,6 +31,19 @@ curl http://127.0.0.1:8000/api/v1/todo-summaries/$JOB
 
 The client chooses the todo ID, so repeating the create request returns the stored todo with 200 instead of creating a duplicate; the same ID with a different title returns 409. Completing requires the version the client last saw. Without `APP_POSTGRES__DSN` todos live in process memory and are lost on restart; see [Components](components.md).
 
+## JWT and Keycloak
+
+```bash
+docker compose -f compose.yml -f compose.dev.yml --profile keycloak up -d --wait keycloak
+export APP_AUTH__DISABLED=false   # or remove it from .env; it cannot be combined with the JWT settings
+export APP_AUTH__ISSUER=http://localhost:8081/realms/app
+export APP_AUTH__JWKS_URL=http://localhost:8081/realms/app/protocol/openid-connect/certs
+export APP_AUTH__AUDIENCE=hex-app-api
+uv sync --extra jwt && uv run poe serve
+```
+
+Request a token with the client `hex-app-local` (all scopes) or `hex-app-reader` (`todos:read` only) and send it as `Authorization: Bearer ...`; the README "Authentication" section has the `curl` commands. `/ready` reports `auth` while Keycloak is reachable.
+
 ## PostgreSQL
 
 ```bash

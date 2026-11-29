@@ -7,12 +7,70 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class AuthSettings(BaseModel):
-    """Request authentication; requests fail with 401 unless authentication is configured."""
+    """Request authentication; requests fail with 401 unless authentication is configured.
+
+    Bearer JWT verification (extra `jwt`) is configured by setting `issuer`, `jwks_url` and
+    `audience` together. Tokens must be signed with RS256; no other algorithm is accepted.
+    """
 
     disabled: bool = Field(
         default=False,
         description="Grant each request a local principal with all scopes; forbidden in production",
     )
+    issuer: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Expected `iss` claim, exactly as the identity provider issues it",
+    )
+    jwks_url: str | None = Field(
+        default=None,
+        description="URL of the issuer's JWKS; may use a different host than the issuer",
+    )
+    audience: str | None = Field(
+        default=None,
+        min_length=1,
+        description="Expected `aud` claim: the identifier of this API in the identity provider",
+    )
+    jwks_timeout: float = Field(
+        default=5.0,
+        gt=0,
+        description="Seconds allowed for one JWKS request",
+    )
+    jwks_max_age: float = Field(
+        default=300.0,
+        gt=0,
+        description="Seconds the cached signing keys are trusted before they are fetched again",
+    )
+    jwks_unknown_key_interval: float = Field(
+        default=2.0,
+        ge=0,
+        description="Minimum seconds between JWKS fetches caused by a token with an unknown `kid`",
+    )
+
+    @field_validator("jwks_url")
+    @classmethod
+    def check_jwks_url(cls, url: str | None) -> str | None:
+        """Require an HTTP(S) URL."""
+        if url is not None and not url.startswith(("http://", "https://")):
+            raise ValueError("the JWKS URL must start with http:// or https://")
+        return url
+
+    @property
+    def jwt_configured(self) -> bool:
+        """Report whether bearer JWT verification is configured."""
+        return None not in (self.issuer, self.jwks_url, self.audience)
+
+    @model_validator(mode="after")
+    def check_jwt(self) -> Self:
+        """Require the three JWT identifiers together and keep them apart from `disabled`."""
+        given = [value is not None for value in (self.issuer, self.jwks_url, self.audience)]
+        if any(given) and not all(given):
+            raise ValueError(
+                "APP_AUTH__ISSUER, APP_AUTH__JWKS_URL and APP_AUTH__AUDIENCE must be set together"
+            )
+        if self.disabled and self.jwt_configured:
+            raise ValueError("APP_AUTH__DISABLED cannot be combined with JWT verification settings")
+        return self
 
 
 class PostgresSettings(BaseModel):

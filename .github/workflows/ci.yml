@@ -52,7 +52,7 @@ jobs:
           enable-cache: true
           cache-suffix: lowest
       - run: uv venv
-      - run: uv pip install --resolution lowest-direct --group dev -e ".[postgres,redis,rabbitmq,kafka,mongodb]"
+      - run: uv pip install --resolution lowest-direct --group dev -e ".[postgres,redis,rabbitmq,kafka,mongodb,jwt]"
       - run: .venv/bin/pytest --no-cov -W default::DeprecationWarning
 
   integration:

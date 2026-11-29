@@ -36,7 +36,11 @@ class Authenticator(Protocol):
     """Turn a bearer token into a principal."""
 
     async def authenticate(self, token: str | None) -> Principal:
-        """Return the principal or raise `UnauthenticatedError`."""
+        """Return the principal.
+
+        Raise `UnauthenticatedError` for a missing or invalid token and
+        `DependencyUnavailableError` when the identity provider cannot be reached.
+        """
         ...
 
 

@@ -1,0 +1,64 @@
+{
+  "realm": "app",
+  "enabled": true,
+  "sslRequired": "none",
+  "clientScopes": [
+    {
+      "name": "todos:read",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"}
+    },
+    {
+      "name": "todos:write",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"}
+    },
+    {
+      "name": "jobs:manage",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"}
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "hex-app-local",
+      "name": "Local development client with every scope",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "secret": "local-development-only",
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["todos:read", "todos:write", "jobs:manage"],
+      "protocolMappers": [
+        {
+          "name": "hex-app-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.custom.audience": "hex-app-api", "access.token.claim": "true"}
+        }
+      ]
+    },
+    {
+      "clientId": "hex-app-reader",
+      "name": "Local development client that may only read todos",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "secret": "local-development-only",
+      "publicClient": false,
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "defaultClientScopes": ["todos:read"],
+      "protocolMappers": [
+        {
+          "name": "hex-app-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.custom.audience": "hex-app-api", "access.token.claim": "true"}
+        }
+      ]
+    }
+  ]
+}

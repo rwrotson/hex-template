@@ -78,7 +78,7 @@ Request validation failures return 422 `INVALID_INPUT` with an `errors` list, ot
 
 ## Authentication
 
-Routes depend on `CurrentPrincipal`, which asks the `Authenticator` for a `Principal(subject, scopes)`. By default the `RejectingAuthenticator` fails closed with 401. With `APP_AUTH__DISABLED=true` the `LocalAuthenticator` returns the `local` principal with every scope; `Settings` rejects this switch when `APP_ENVIRONMENT=production`. Todo routes require `todos:read` or `todos:write`, and summary jobs require `jobs:manage`.
+Routes depend on `CurrentPrincipal`, which asks the `Authenticator` for a `Principal(subject, scopes)`. By default the `RejectingAuthenticator` fails closed with 401. With `APP_AUTH__DISABLED=true` the `LocalAuthenticator` returns the `local` principal with every scope; `Settings` rejects this switch when `APP_ENVIRONMENT=production`. With `APP_AUTH__ISSUER`, `JWKS_URL` and `AUDIENCE` set, `JWTProvider` (`app/bootstrap/auth.py`, installed by `api_providers()` for the API only) replaces the authenticator with `JWTVerifier` (`app/adapters/inbound/http/jwt_verifier.py`): RS256 only, required `iss`, `aud`, `sub` and `exp`, scopes from the space-separated `scope` claim, keys from a cached JWKS. An invalid token is 401 (`UNAUTHENTICATED`, `WWW-Authenticate: Bearer`), a missing scope 403 (`FORBIDDEN`), and a JWKS failure raises `DependencyUnavailableError` (503, `UNAVAILABLE`); the `auth` readiness check fetches the JWKS. Todo routes (including history) require `todos:read` or `todos:write`, and summary jobs require `jobs:manage`.
 
 ## Transactions and idempotency
 

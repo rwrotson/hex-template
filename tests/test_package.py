@@ -20,6 +20,7 @@ OPTIONAL_DRIVERS: Final[tuple[str, ...]] = (
     "pymongo",
     "jwt",
     "httpx",
+    "httpx2",
     "strawberry",
     "typer",
 )

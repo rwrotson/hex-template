@@ -36,6 +36,13 @@ def test_uvicorn_access_log_is_silenced() -> None:
     assert logging.getLogger("uvicorn.error").hasHandlers()
 
 
+def test_http_client_request_logs_are_quiet() -> None:
+    configure_logging("INFO", "json")
+
+    assert not logging.getLogger("httpx2").isEnabledFor(logging.INFO)
+    assert logging.getLogger("httpx2").isEnabledFor(logging.WARNING)
+
+
 def test_console_logs_are_human_readable(capsys: pytest.CaptureFixture[str]) -> None:
     configure_logging("DEBUG", "console")
     logging.getLogger("stdlib").debug("from stdlib")

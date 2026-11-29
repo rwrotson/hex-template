@@ -67,6 +67,29 @@ curl http://127.0.0.1:8000/api/v1/todos
 | `POST /api/v1/todos/{todo_id}/complete` | `todos:write` | Complete a todo at `expected_version` |
 | `POST /api/v1/todo-summaries` | `jobs:manage` | Start a job that counts todos by status |
 | `GET /api/v1/todo-summaries/{job_id}` | `jobs:manage` | Read the caller's summary job |
+| `GET /api/v1/todos/{todo_id}/history` | `todos:read` | Read the todo's recorded events (only with MongoDB and events) |
+
+### Authentication
+
+| Mode | Settings | Result |
+| --- | --- | --- |
+| Fail closed (default) | nothing set | Every API route returns 401 with `WWW-Authenticate: Bearer` |
+| Development | `APP_AUTH__DISABLED=true` | Every request acts as the `local` principal with every scope; rejected in production and together with the JWT settings |
+| JWT bearer tokens | `APP_AUTH__ISSUER`, `APP_AUTH__JWKS_URL`, `APP_AUTH__AUDIENCE` (extra `jwt`) | The token must be signed with RS256 by a key of the JWKS and carry `iss`, `aud`, `sub` and `exp`; its space-separated `scope` claim grants the scopes in the table above |
+
+An invalid or expired token returns 401, a valid token without the route's scope 403, and an unreachable JWKS 503 (`UNAVAILABLE`); `/ready` reports the JWKS as `auth` (the process keeps serving tokens signed by cached keys for `APP_AUTH__JWKS_MAX_AGE` seconds, 300 by default). `jwks_url` may use another host than `issuer`, for example a service name inside a Compose network. The `jwt` extra (`uv sync --extra jwt`) is needed in the image when the settings are present.
+
+The `keycloak` Compose profile starts a development identity provider with the realm from `deploy/keycloak/realm.json` (client `hex-app-local` with all three scopes, `hex-app-reader` with `todos:read` only, audience `hex-app-api`). Remove `APP_AUTH__DISABLED` and set the three `APP_AUTH__` values from `.env.example`, then:
+
+```bash
+TOKEN=$(curl -fsS http://localhost:8081/realms/app/protocol/openid-connect/token \
+  -d grant_type=client_credentials -d client_id=hex-app-local \
+  -d client_secret=local-development-only | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+ID=$(uuidgen)
+curl -X POST http://127.0.0.1:8000/api/v1/todos -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d "{\"id\":\"$ID\",\"title\":\"Write docs\"}"
+curl http://127.0.0.1:8000/api/v1/todos -H "Authorization: Bearer $TOKEN"
+```
 
 The OpenAPI schema is served at `/docs` outside production. See [architecture](docs/architecture.md) for the request flow and [components](docs/components.md) for the in-memory defaults and PostgreSQL.
 
@@ -156,11 +179,21 @@ Bump type is inferred automatically: `fix:` → patch, `feat:` → minor, `feat!
 
 ## Configuration
 
-`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Nested sections use `__`, for example `APP_AUTH__DISABLED`. `APP_AUTH__DISABLED=true` is for development only; `Settings` rejects it when `APP_ENVIRONMENT=production`. PostgreSQL is enabled by `APP_POSTGRES__DSN` and tuned with `APP_POSTGRES__POOL_SIZE`, `MAX_OVERFLOW`, `POOL_TIMEOUT` and `CONNECT_TIMEOUT`; production requires it. Redis is enabled by `APP_REDIS__DSN` (pool, timeouts and `CACHE_TTL` under `APP_REDIS__`); background jobs by any `APP_JOBS__` variable (`TRANSPORT`, `RABBITMQ_URL`, `TTL`, `QUEUE_NAME`) and require Redis. Events are enabled by any `APP_EVENTS__` variable (`TRANSPORT`, `KAFKA_BOOTSTRAP_SERVERS`, `RABBITMQ_URL`, `DESTINATION`, `CONSUMER_GROUP_PREFIX`, `PUBLISH_ATTEMPTS`, `DELIVERY_ATTEMPTS`) and require PostgreSQL; the todo history by `APP_MONGODB__DSN` (`DATABASE`, `MAX_POOL_SIZE`, `SERVER_SELECTION_TIMEOUT`), which requires events. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
+`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Nested sections use `__`, for example `APP_AUTH__DISABLED`. `APP_AUTH__DISABLED=true` is for development only; `Settings` rejects it when `APP_ENVIRONMENT=production`. Bearer JWT verification is enabled by `APP_AUTH__ISSUER`, `JWKS_URL` and `AUDIENCE` together (`JWKS_TIMEOUT`, `JWKS_MAX_AGE` and `JWKS_UNKNOWN_KEY_INTERVAL` tune the key cache). PostgreSQL is enabled by `APP_POSTGRES__DSN` and tuned with `APP_POSTGRES__POOL_SIZE`, `MAX_OVERFLOW`, `POOL_TIMEOUT` and `CONNECT_TIMEOUT`; production requires it. Redis is enabled by `APP_REDIS__DSN` (pool, timeouts and `CACHE_TTL` under `APP_REDIS__`); background jobs by any `APP_JOBS__` variable (`TRANSPORT`, `RABBITMQ_URL`, `TTL`, `QUEUE_NAME`) and require Redis. Events are enabled by any `APP_EVENTS__` variable (`TRANSPORT`, `KAFKA_BOOTSTRAP_SERVERS`, `RABBITMQ_URL`, `DESTINATION`, `CONSUMER_GROUP_PREFIX`, `PUBLISH_ATTEMPTS`, `DELIVERY_ATTEMPTS`) and require PostgreSQL; the todo history by `APP_MONGODB__DSN` (`DATABASE`, `MAX_POOL_SIZE`, `SERVER_SELECTION_TIMEOUT`), which requires events. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
 
 ## Credentials
 
 The default components need no credentials. Secret settings are `SecretStr` values, masked in logs and reprs; each one added with an optional component is listed here with instructions. Set them in the untracked `.env` or in your deployment secret store, never in the repository.
+
+### Keycloak development client secret
+
+The realm in `deploy/keycloak/realm.json` defines the clients `hex-app-local` and `hex-app-reader` with the secret `local-development-only`. It is committed on purpose, works only against the `keycloak` Compose profile on localhost and must never be used anywhere else. JWT verification itself needs no secret, only the public issuer, JWKS URL and audience. To use a real identity provider:
+
+1. In your IdP (Keycloak, Auth0, Entra ID, Okta, ...) register this API as a resource with an identifier and use it as `APP_AUTH__AUDIENCE`; make the IdP put it in the `aud` claim of access tokens (in Keycloak with an audience mapper).
+2. Define the scopes `todos:read`, `todos:write` and `jobs:manage` and make the IdP emit them as the space-separated `scope` claim (some providers call it `scp` or put it in a list; adapt `JWTVerifier` if so). Tokens must be signed with RS256 and have a `kid`.
+3. Create one confidential client per calling service (client-credentials grant), generate its secret in the IdP, keep it in that service's secret store and grant it only the scopes it needs. Rotate the secret there; this API never sees it.
+4. Set `APP_AUTH__ISSUER` to the `iss` value exactly as tokens carry it, `APP_AUTH__JWKS_URL` to the IdP's JWKS endpoint (`jwks_uri` in its OpenID discovery document) and install the `jwt` extra (`UV_SYNC_EXTRAS=--extra jwt` for the release image).
+5. Check `/ready`: it reports `auth` as `ok`; then request a token and call the API.
 
 ### `APP_POSTGRES__DSN`
 
@@ -227,7 +260,7 @@ migrations/, alembic.ini        Alembic environment and revisions (0001_platform
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs on every push and pull request. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a PostgreSQL, Redis, MongoDB, Kafka and RabbitMQ integration job (migrations, `alembic check`, live tests), package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
+`.github/workflows/ci.yml` runs on every push and pull request. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a PostgreSQL, Redis, MongoDB, Kafka and RabbitMQ integration job (Keycloak is not in CI; `tests/integration/test_keycloak.py` runs when `APP_AUTH__*` points at the dev profile) (migrations, `alembic check`, live tests), package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
 
 `.github/workflows/release.yml` runs on version tags (`v*`) or via `workflow_dispatch`. It runs CI first and checks that the tag matches the project version. Tags then publish an amd64/arm64 image to GHCR and the ProperDocs site to GitHub Pages; manual runs only build and scan the image. Set Pages Source to **GitHub Actions** and allow `v*` tags in the `github-pages` environment.
 
@@ -240,7 +273,7 @@ cp .env.example .env
 docker compose -f compose.yml -f compose.dev.yml up --build
 ```
 
-With the `postgres` and `redis` profiles Compose also starts a development PostgreSQL and Redis; the `jobs` profile starts the Taskiq worker (needs `APP_REDIS__DSN` and `APP_JOBS__*` in `.env` and the `redis` extra in the image). The `mongodb`, `kafka` and `rabbitmq` profiles start the event backends, and the `events` and `history` profiles the relay and the history consumer (need `APP_EVENTS__*`, `APP_MONGODB__DSN` for `history`, and the `postgres`, `kafka` or `rabbitmq` and `mongodb` extras in the image; inside the Compose network use `kafka:19092`, `rabbitmq` and `mongodb` as hosts). For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Remove `APP_AUTH__DISABLED` from the production `.env`. Set the repository variable `UV_SYNC_EXTRAS` (for example `--extra postgres --extra redis`; `postgres` is required in production) before tagging, and run `docker compose --profile migrate run --rm migrate` to apply migrations. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
+With the `postgres` and `redis` profiles Compose also starts a development PostgreSQL and Redis; the `jobs` profile starts the Taskiq worker (needs `APP_REDIS__DSN` and `APP_JOBS__*` in `.env` and the `redis` extra in the image). The `keycloak` profile starts a development identity provider on `localhost:8081` (realm `app`; set the `APP_AUTH__` JWT values, see [Authentication](#authentication); inside the Compose network the JWKS URL is `http://keycloak:8080/realms/app/protocol/openid-connect/certs` while the issuer stays `http://localhost:8081/realms/app`). The `mongodb`, `kafka` and `rabbitmq` profiles start the event backends, and the `events` and `history` profiles the relay and the history consumer (need `APP_EVENTS__*`, `APP_MONGODB__DSN` for `history`, and the `postgres`, `kafka` or `rabbitmq` and `mongodb` extras in the image; inside the Compose network use `kafka:19092`, `rabbitmq` and `mongodb` as hosts). For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Remove `APP_AUTH__DISABLED` from the production `.env`. Set the repository variable `UV_SYNC_EXTRAS` (for example `--extra postgres --extra redis`; `postgres` is required in production) before tagging, and run `docker compose --profile migrate run --rm migrate` to apply migrations. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
 
 ## Using This Template
 

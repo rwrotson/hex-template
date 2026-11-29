@@ -17,8 +17,14 @@ Opt-in components replace these adapters through providers in `app/bootstrap/ioc
 | Redis cache and Taskiq jobs (`redis` extra, `APP_REDIS__DSN`, `APP_JOBS__*`; `rabbitmq` extra for the RabbitMQ transport) | `NullCache`, `InlineJobs` | Available |
 | Transactional outbox, event relay and consumers (`kafka` or `rabbitmq` extra, `APP_EVENTS__*`) | No outbox rows | Available |
 | MongoDB todo history projection (`mongodb` extra, `APP_MONGODB__DSN`, requires events) | No history route | Available |
-| JWT verification against a JWKS endpoint | `RejectingAuthenticator` | Planned |
+| JWT verification against a JWKS endpoint (`jwt` extra, `APP_AUTH__ISSUER`, `JWKS_URL`, `AUDIENCE`; API only) | `RejectingAuthenticator` | Available |
 | GraphQL and CLI inbound adapters | — | Planned |
+
+## JWT authentication
+
+Install the `jwt` extra (`uv sync --extra jwt`) and set `APP_AUTH__ISSUER`, `APP_AUTH__JWKS_URL` and `APP_AUTH__AUDIENCE` together (a partial set, or combining them with `APP_AUTH__DISABLED`, is a settings error). `JWTProvider` then provides an httpx client owned by the application scope (closed on shutdown), a `JWTVerifier` as the `Authenticator` and the `auth` readiness check, for the API only: workers never install it. The verifier accepts RS256 only, requires `iss`, `aud`, `sub` and `exp`, reads the space-separated `scope` claim and verifies against the JWKS, which it fetches on first use, refreshes after `APP_AUTH__JWKS_MAX_AGE` (300 s) and, at most every `APP_AUTH__JWKS_UNKNOWN_KEY_INTERVAL` seconds (2 s), when a token names an unknown `kid`. Invalid tokens give 401, missing scopes 403 and an unreachable or unusable JWKS 503. A failed `/ready` check keeps the cached keys, so tokens signed by them keep working until they age out.
+
+The `keycloak` Compose profile (`compose.dev.yml`, realm `deploy/keycloak/realm.json`) provides a development issuer; see the README "Authentication" section for the token request. Its client secret is public and development-only. It is not part of CI because the realm import takes about a minute; `tests/integration/test_keycloak.py` covers it when the `APP_AUTH__` variables point at a running profile.
 
 ## PostgreSQL
 

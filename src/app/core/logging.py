@@ -53,6 +53,10 @@ def configure_logging(level: str, fmt: Literal["json", "console"] = "json") -> N
     access.handlers.clear()
     access.propagate = False
 
+    # HTTP clients log every request at INFO, which would print each JWKS fetch.
+    for name in ("httpx", "httpx2"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
     structlog.configure(
         processors=[*shared_processors, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
         logger_factory=structlog.stdlib.LoggerFactory(),

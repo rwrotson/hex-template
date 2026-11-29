@@ -18,7 +18,7 @@ from app.adapters.inbound.http.middleware import RequestMiddleware
 from app.adapters.inbound.http.todos.history import router as todo_history_router
 from app.adapters.inbound.http.todos.rest import router as todos_router
 from app.adapters.inbound.http.todos.summaries import router as todo_summaries_router
-from app.bootstrap.ioc import history_enabled, make_container
+from app.bootstrap.ioc import api_providers, history_enabled, make_container
 from app.config import Settings, load_settings
 from app.core.logging import configure_logging
 from app.core.telemetry import configure_tracing
@@ -44,7 +44,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with AsyncExitStack() as cleanup:
                 if tracer_provider is not None:
                     cleanup.callback(tracer_provider.shutdown)
-                container = make_container(config)
+                container = make_container(config, *api_providers(config))
                 cleanup.push_async_callback(container.close)
                 # dishka's ContainerMiddleware opens each request scope from this container.
                 application.state.dishka_container = container

@@ -1,6 +1,6 @@
 # Architecture and layer boundaries
 
-The service follows ports and adapters (hexagonal architecture). Business rules live in the domain and application layers, which import only the standard library. Adapters connect them to HTTP and to storage; `app.bootstrap` composes everything with [dishka](https://dishka.readthedocs.io/). The example feature, `todos`, runs on in-memory adapters by default, so the application starts without credentials or external services; setting `APP_POSTGRES__DSN` switches it to PostgreSQL.
+The service follows ports and adapters (hexagonal architecture). Business rules live in the domain and application layers, which import only the standard library. Adapters connect them to HTTP, the command line and storage; `app.bootstrap` composes everything with [dishka](https://dishka.readthedocs.io/). The example feature, `todos`, runs on in-memory adapters by default, so the application starts without credentials or external services; setting `APP_POSTGRES__DSN` switches it to PostgreSQL.
 
 ## Layers
 
@@ -8,11 +8,11 @@ The service follows ports and adapters (hexagonal architecture). Business rules 
 | --- | --- | --- | --- |
 | Domain | `app/domain/` | Entities, value rules and domain events (`Todo`, `TodoEvent`); `DomainError` kinds | Standard library |
 | Application | `app/application/` | Use cases, ports (`Protocol` interfaces such as `UnitOfWork`, `Jobs`, `TodoUnitOfWork`), `ApplicationError` kinds | Domain, standard library |
-| Inbound adapters | `app/adapters/inbound/` | Drive use cases: the HTTP adapter (`http/`) with wire schemas, problem details, middleware, auth, pagination and routers; event consumers (`events/`) | Application, domain, `messaging`, `wire`, `config`, `core` |
+| Inbound adapters | `app/adapters/inbound/` | Drive use cases: the HTTP adapter (`http/`) with REST routers, the optional GraphQL schema, wire schemas, problem details, middleware, auth and pagination; the operator CLI (`cli/`); event consumers (`events/`) | Application, domain, `messaging`, `wire`, `config`, `core` |
 | Outbound adapters | `app/adapters/outbound/` | Implement ports: `memory/` (todo unit of work, null cache, inline jobs) and `sql/` (PostgreSQL, extra `postgres`), `redis/` (cache and job state, extra `redis`), `mongo/` (todo history, extra `mongodb`) and `taskiq.py` (job broker and submission) | Application, domain, `messaging`, `wire`, `config`, `core` |
 | Messaging | `app/adapters/messaging/` | The `Transport` port and `Delivery`, Kafka and RabbitMQ transports (FastStream, extras `kafka`, `rabbitmq`) | `config`, `core` |
 | Wire contracts | `app/adapters/wire/` | Published event payloads (`TodoEventData`, Pydantic, `schema_version`) shared by producers and consumers | Domain |
-| Bootstrap | `app/bootstrap/` | Composition root: dishka providers (`ioc.py`), readiness checks (`readiness.py`), the FastAPI factory (`http.py`) | Everything |
+| Bootstrap | `app/bootstrap/` | Composition root: dishka providers (`ioc.py`), readiness checks (`readiness.py`), the FastAPI factory (`http.py`), the CLI (`cli.py`), workers | Everything |
 | Configuration | `app/config/` | Typed Pydantic Settings and environment loading | Nothing from the application |
 | Operational support | `app/core/` | Logging, Prometheus metrics, OpenTelemetry tracing | Nothing from the application; no FastAPI, Starlette or dishka |
 
@@ -52,6 +52,19 @@ Event workers (`app/bootstrap/workers.py`) add `EventsProvider` (`app/bootstrap/
 
 Extra providers passed to `make_container(settings, *extra)` override earlier ones; tests use this to replace a component.
 
+## Driving adapters
+
+HTTP (REST and, when enabled, GraphQL), the operator CLI and the event consumers are separate inbound adapters over the same use cases: none of them contains business rules, and each resolves the use cases it needs from a dishka container. They are independent packages (`http/`, `cli/`, `events/`), so a CLI command never imports HTTP code. They differ only in how they obtain a container and who they trust:
+
+| Adapter | Container | Caller identity | Errors |
+| --- | --- | --- | --- |
+| REST (`http/todos/rest.py`) | the lifespan container, one request scope per request | `CurrentPrincipal`, scope per route | `ERRORS` table: status and `code` as problem details |
+| GraphQL (`http/graphql.py`, `http/todos/graphql.py`) | the lifespan container, one request scope per resolver (fields of one query run concurrently, so they cannot share a unit of work) | the same `Authenticator` and scopes through `Context.require()` | the same `ERRORS` table (`error_kind`): `extensions.code`, generic message for `INTERNAL` |
+| CLI (`cli/`, `bootstrap/cli.py`) | a new container per command from `make_container(settings)`, without `api_providers()` | none: a trusted operator tool | codes from its own small table mapped to exit codes 1, 3 and 70 (a test keeps it in step with `ERRORS`) |
+| Events (`events/`) | worker container, one request scope per message | none | retry, quarantine |
+
+GraphQL and the CLI import their libraries (Strawberry, Typer) only in their own modules; `bootstrap/http.py` imports the GraphQL modules inside `create_app()` only when `APP_GRAPHQL__ENABLED` is set, so the base install loads neither.
+
 ## A request through the layers
 
 1. `RequestMiddleware` (`app/adapters/inbound/http/middleware.py`) binds the request ID, and `ContainerMiddleware` opens the request scope.
@@ -78,7 +91,7 @@ Request validation failures return 422 `INVALID_INPUT` with an `errors` list, ot
 
 ## Authentication
 
-Routes depend on `CurrentPrincipal`, which asks the `Authenticator` for a `Principal(subject, scopes)`. By default the `RejectingAuthenticator` fails closed with 401. With `APP_AUTH__DISABLED=true` the `LocalAuthenticator` returns the `local` principal with every scope; `Settings` rejects this switch when `APP_ENVIRONMENT=production`. With `APP_AUTH__ISSUER`, `JWKS_URL` and `AUDIENCE` set, `JWTProvider` (`app/bootstrap/auth.py`, installed by `api_providers()` for the API only) replaces the authenticator with `JWTVerifier` (`app/adapters/inbound/http/jwt_verifier.py`): RS256 only, required `iss`, `aud`, `sub` and `exp`, scopes from the space-separated `scope` claim, keys from a cached JWKS. An invalid token is 401 (`UNAUTHENTICATED`, `WWW-Authenticate: Bearer`), a missing scope 403 (`FORBIDDEN`), and a JWKS failure raises `DependencyUnavailableError` (503, `UNAVAILABLE`); the `auth` readiness check fetches the JWKS. Todo routes (including history) require `todos:read` or `todos:write`, and summary jobs require `jobs:manage`.
+Routes depend on `CurrentPrincipal`, which asks the `Authenticator` for a `Principal(subject, scopes)`. By default the `RejectingAuthenticator` fails closed with 401. With `APP_AUTH__DISABLED=true` the `LocalAuthenticator` returns the `local` principal with every scope; `Settings` rejects this switch when `APP_ENVIRONMENT=production`. With `APP_AUTH__ISSUER`, `JWKS_URL` and `AUDIENCE` set, `JWTProvider` (`app/bootstrap/auth.py`, installed by `api_providers()` for the API only) replaces the authenticator with `JWTVerifier` (`app/adapters/inbound/http/jwt_verifier.py`): RS256 only, required `iss`, `aud`, `sub` and `exp`, scopes from the space-separated `scope` claim, keys from a cached JWKS. An invalid token is 401 (`UNAUTHENTICATED`, `WWW-Authenticate: Bearer`), a missing scope 403 (`FORBIDDEN`), and a JWKS failure raises `DependencyUnavailableError` (503, `UNAVAILABLE`); the `auth` readiness check fetches the JWKS. GraphQL queries and mutations use the same bearer token, `Authenticator` and scopes, and report failures as `errors[].extensions.code` (HTTP status 200). The CLI skips authentication. Todo routes (including history) require `todos:read` or `todos:write`, and summary jobs require `jobs:manage`.
 
 ## Transactions and idempotency
 

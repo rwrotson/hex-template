@@ -10,13 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.adapters.outbound.sql.base import Base
+from app.adapters.outbound.sql.outbox import database
 from app.adapters.outbound.sql.unit_of_work import SQLUnitOfWork
 from app.adapters.wire.todos import TodoEventData
 from app.application.todos.ports import TodoRepository, TodoUnitOfWork
-from app.core.metrics import observe_database_operation
 from app.domain.todos.model import TITLE_MAX_LENGTH, Todo, TodoEvent, TodoStatus
-
-BACKEND = "postgres"
 
 
 class TodoRow(Base):
@@ -64,7 +62,7 @@ class SQLTodoRepository(TodoRepository):
     @override
     async def get(self, todo_id: UUID) -> Todo | None:
         """Find a todo by ID."""
-        async with observe_database_operation(BACKEND, "todos.get"):
+        async with database("todos.get"):
             row = await self._session.scalar(
                 select(TodoRow)
                 .where(TodoRow.id == todo_id)
@@ -81,7 +79,7 @@ class SQLTodoRepository(TodoRepository):
             .on_conflict_do_nothing(index_elements=[TodoRow.id])
             .returning(TodoRow.id)
         )
-        async with observe_database_operation(BACKEND, "todos.insert"):
+        async with database("todos.insert"):
             result = await self._session.execute(statement)
         return result.scalar_one_or_none() is not None
 
@@ -94,7 +92,7 @@ class SQLTodoRepository(TodoRepository):
             .values(values_of(todo))
             .returning(TodoRow.id)
         )
-        async with observe_database_operation(BACKEND, "todos.replace"):
+        async with database("todos.replace"):
             result = await self._session.execute(statement)
         return result.scalar_one_or_none() is not None
 
@@ -104,7 +102,7 @@ class SQLTodoRepository(TodoRepository):
         query = select(TodoRow).order_by(TodoRow.created_at, TodoRow.id)
         if status is not None:
             query = query.where(TodoRow.status == status.value)
-        async with observe_database_operation(BACKEND, "todos.page"):
+        async with database("todos.page"):
             rows = await self._session.scalars(query.offset(offset).limit(limit))
         return [row.to_domain() for row in rows]
 
@@ -112,7 +110,7 @@ class SQLTodoRepository(TodoRepository):
     async def counts(self) -> Mapping[TodoStatus, int]:
         """Count todos by status."""
         statement = select(TodoRow.status, func.count()).group_by(TodoRow.status)
-        async with observe_database_operation(BACKEND, "todos.counts"):
+        async with database("todos.counts"):
             result = await self._session.execute(statement)
         return {TodoStatus(status): count for status, count in result}
 

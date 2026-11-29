@@ -1,6 +1,7 @@
 from app.config.settings import (
     AuthSettings,
     EventsSettings,
+    GraphQLSettings,
     JobsSettings,
     MongoDBSettings,
     PostgresSettings,
@@ -12,6 +13,7 @@ from app.config.settings import (
 __all__ = [
     "AuthSettings",
     "EventsSettings",
+    "GraphQLSettings",
     "JobsSettings",
     "MongoDBSettings",
     "PostgresSettings",

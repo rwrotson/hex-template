@@ -1,6 +1,6 @@
 import logging
 import sys
-from typing import Literal
+from typing import Literal, TextIO
 
 import structlog
 from opentelemetry import trace
@@ -16,8 +16,12 @@ def add_trace_context(_: WrappedLogger, __: str, event_dict: EventDict) -> Event
     return event_dict
 
 
-def configure_logging(level: str, fmt: Literal["json", "console"] = "json") -> None:
-    """Route all loggers to stdout as JSON lines, or as readable console output."""
+def configure_logging(
+    level: str,
+    fmt: Literal["json", "console"] = "json",
+    stream: TextIO | None = None,
+) -> None:
+    """Route all loggers to `stream` (stdout by default) as JSON lines or console output."""
     shared_processors: list[structlog.types.Processor] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,
@@ -38,7 +42,7 @@ def configure_logging(level: str, fmt: Literal["json", "console"] = "json") -> N
         foreign_pre_chain=shared_processors,
     )
 
-    handler = logging.StreamHandler(sys.stdout)
+    handler = logging.StreamHandler(sys.stdout if stream is None else stream)
     handler.setFormatter(formatter)
     logging.basicConfig(level=level, handlers=[handler], force=True)
 

@@ -1,7 +1,7 @@
 # Application
 
 - `src/app/application/` holds use cases, ports and application errors. It imports only the domain and the standard library: no FastAPI, Pydantic, dishka, settings, logging or drivers.
-- `errors.py`: `ApplicationError` with the kinds `NotFoundError` (404), `ConflictError` (409) and `DependencyUnavailableError` (503). Define feature errors as `@final` subclasses next to the use cases (`TodoNotFoundError`). A new kind needs a row in `ERRORS` in `src/app/adapters/inbound/http/errors.py` and in `docs/architecture.md`.
+- `errors.py`: `ApplicationError` with the kinds `NotFoundError` (404), `ConflictError` (409) and `DependencyUnavailableError` (503). Define feature errors as `@final` subclasses next to the use cases (`TodoNotFoundError`). A new kind needs a row in `ERRORS` in `src/app/adapters/inbound/http/errors.py` (GraphQL reuses it), in the CLI table in `src/app/adapters/inbound/cli/runtime.py` and in `docs/architecture.md`.
 - `ports.py`: platform ports shared by features: `UnitOfWork`, `Jobs` and `Job`, `Cache[K, V]`, and the `JsonValue` type. Feature ports live in `application/<feature>/ports.py` and extend them (`TodoUnitOfWork(UnitOfWork, Protocol)`).
 - Ports are `Protocol` classes expressed in domain terms, without driver types. Give a feature-specific port its own type (`TodoSummaryJobs(Jobs, Protocol)`) so the container can provide it separately.
 - Todo history: the `TodoHistory` port (`add`, `page` newest first), `GetHistory` (checks the todo exists, pages `limit + 1`) and `RecordHistory` (called by the event consumer). `check_page()` validates offsets and limits for list use cases.

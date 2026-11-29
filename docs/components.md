@@ -18,7 +18,8 @@ Opt-in components replace these adapters through providers in `app/bootstrap/ioc
 | Transactional outbox, event relay and consumers (`kafka` or `rabbitmq` extra, `APP_EVENTS__*`) | No outbox rows | Available |
 | MongoDB todo history projection (`mongodb` extra, `APP_MONGODB__DSN`, requires events) | No history route | Available |
 | JWT verification against a JWKS endpoint (`jwt` extra, `APP_AUTH__ISSUER`, `JWKS_URL`, `AUDIENCE`; API only) | `RejectingAuthenticator` | Available |
-| GraphQL and CLI inbound adapters | — | Planned |
+| GraphQL endpoint at `/graphql` (`graphql` extra, `APP_GRAPHQL__ENABLED`) | No GraphQL route | Available |
+| Operator CLI `hex-app` (`cli` extra) | — (nothing replaced) | Available |
 
 ## JWT authentication
 
@@ -47,5 +48,13 @@ Consumers run as `python -m app.bootstrap.workers <name>` (registry `CONSUMERS`)
 ## MongoDB history
 
 Install the `mongodb` extra and set `APP_MONGODB__DSN` (with events configured). The `history` consumer projects todo events into the `todo_history` collection of `APP_MONGODB__DATABASE` with unique indexes on the event ID and on todo ID plus version, so a replayed event is a no-op and a different event for the same slot is quarantined as a conflict. `GET /api/v1/todos/{id}/history` (scope `todos:read`) lists the events newest first and is registered only in this configuration; `/ready` reports `mongodb`. The projection lags behind writes by the relay and consumer delay.
+
+## GraphQL
+
+Install the `graphql` extra (`uv sync --extra graphql`) and set `APP_GRAPHQL__ENABLED=true`. `create_app()` then imports the Strawberry modules and mounts `POST /graphql`; without the setting the route returns 404 and Strawberry is never imported. Queries `todo` and `todos` need `todos:read`, mutations `createTodo` (idempotent by ID) and `completeTodo(expectedVersion)` need `todos:write`, and `todoHistory` exists only when the history is wired. The bearer token goes through the same `Authenticator` as REST (so JWT, `APP_AUTH__DISABLED` and fail-closed behave identically). Errors carry `extensions.code` from the REST error table; unexpected failures return the message "Internal server error" and are logged. `APP_GRAPHQL__MAX_DEPTH` (10) limits nesting; queries over `GET`, batching and subscriptions are off; GraphiQL is served at `GET /graphql` only while `APP_DOCS_ENABLED` resolves to true (off in production).
+
+## CLI
+
+Install the `cli` extra and run `uv run hex-app todos ...` (see the README for the commands and exit codes). Each command creates a container from `make_container(settings)` without `api_providers()`, runs one use case in a request scope and closes the container. It authenticates nobody and checks no scope, so treat it like a database shell. `history` is registered only when the history is wired. Workers are not part of this CLI: `python -m app.bootstrap.workers` and `taskiq worker` keep their entrypoints because they are long-running processes with signal handling, a metrics server and a readiness file.
 
 The base install needs no extra. A component's drivers are imported only by its adapter and provider, so importing `app` or `app.bootstrap.http` loads none of them; `tests/test_package.py` checks this.

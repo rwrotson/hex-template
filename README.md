@@ -1,6 +1,6 @@
 # hex-template
 
-A GitHub template for a typed FastAPI service built with ports and adapters (hexagonal architecture) and [dishka](https://dishka.readthedocs.io/) dependency injection. The domain and application layers use only the standard library, every port has an in-memory adapter, and the service starts without credentials or external services. PostgreSQL storage with migrations (`postgres` extra) and a Redis cache with Taskiq background jobs (`redis` extra, `rabbitmq` for the RabbitMQ job transport) are opt-in components, as are todo events through a transactional outbox to Kafka (`kafka` extra) or RabbitMQ (`rabbitmq` extra) with a relay and idempotent consumers, and a MongoDB history projection (`mongodb` extra).
+A GitHub template for a typed FastAPI service built with ports and adapters (hexagonal architecture) and [dishka](https://dishka.readthedocs.io/) dependency injection. The domain and application layers use only the standard library, every port has an in-memory adapter, and the service starts without credentials or external services. PostgreSQL storage with migrations (`postgres` extra) and a Redis cache with Taskiq background jobs (`redis` extra, `rabbitmq` for the RabbitMQ job transport) are opt-in components, as are todo events through a transactional outbox to Kafka (`kafka` extra) or RabbitMQ (`rabbitmq` extra) with a relay and idempotent consumers, and a MongoDB history projection (`mongodb` extra). A GraphQL endpoint (`graphql` extra) and an operator CLI (`cli` extra) drive the same use cases as REST.
 
 ## What Is Included
 
@@ -93,9 +93,40 @@ curl http://127.0.0.1:8000/api/v1/todos -H "Authorization: Bearer $TOKEN"
 
 The OpenAPI schema is served at `/docs` outside production. See [architecture](docs/architecture.md) for the request flow and [components](docs/components.md) for the in-memory defaults and PostgreSQL.
 
+## GraphQL
+
+Install the `graphql` extra (Strawberry) and set `APP_GRAPHQL__ENABLED=true`; the endpoint is `POST /graphql` and is absent (404) otherwise. It calls the same use cases as REST, with the same scopes (`todos:read` for queries, `todos:write` for mutations), bearer tokens and error codes (`UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `CONFLICT`, `INVALID_INPUT`, `INVALID_STATE`, `UNAVAILABLE`, `INTERNAL` in `errors[].extensions.code`; unexpected failures get a generic message). Queries over `GET`, batches and subscriptions are off, nesting is limited by `APP_GRAPHQL__MAX_DEPTH` (10), and GraphiQL is served at `GET /graphql` only while docs are enabled.
+
+```bash
+uv sync --extra graphql
+APP_GRAPHQL__ENABLED=true uv run poe serve
+ID=$(uuidgen)
+curl -s http://127.0.0.1:8000/graphql -H 'Content-Type: application/json' \
+  -d '{"query": "mutation { createTodo(id: \"'"$ID"'\", title: \"Write docs\") { id status version } }"}'
+curl -s http://127.0.0.1:8000/graphql -H 'Content-Type: application/json' \
+  -d '{"query": "{ todos(status: OPEN, limit: 10) { items { id title version } hasMore } }"}'
+```
+
+Fields: `todo(id)`, `todos(status, offset, limit)`, `createTodo(id, title, description)` (idempotent by ID), `completeTodo(id, expectedVersion)` and, only with MongoDB and events, `todoHistory(id, offset, limit)`.
+
+## Operator CLI
+
+Install the `cli` extra (Typer); `uv run hex-app` is the console script (`python -m app.bootstrap.cli` also works). It is a trusted operator tool: each command builds its own container from the same `APP_*` settings (without the HTTP-only JWT verifier) and calls the use cases directly, with no token and no scope check, so run it only where you could run a database client. Results are JSON on stdout; logs go to stderr.
+
+```bash
+uv sync --extra cli
+uv run hex-app todos create "Write docs" [--description TEXT] [--id UUID]   # repeat --id to retry idempotently
+uv run hex-app todos get UUID
+uv run hex-app todos list [--status open|done] [--offset N] [--limit N]
+uv run hex-app todos complete UUID --expected-version 1
+uv run hex-app todos history UUID            # only with MongoDB and events
+```
+
+Exit codes: 0 success, 1 request rejected (invalid input or state, not found, conflict; printed as `CODE: message` on stderr), 2 invalid usage, 3 dependency unavailable (including refused connections), 70 internal error. Without `APP_POSTGRES__DSN` todos live in the memory of one process, so commands do not see each other's data; configure PostgreSQL to use the CLI across invocations. Long-running workers stay at `python -m app.bootstrap.workers` (relay, consumers, `retry-event`) and `taskiq worker`: they need signal handling, a metrics port and a readiness file, which a one-shot command does not.
+
 ## Architecture
 
-Inbound adapters (HTTP) call use cases in `app.application`, which apply rules from `app.domain` and depend only on ports. Outbound adapters implement the ports; `app.bootstrap` wires them with dishka. Import-linter contracts and `tests/test_architecture.py` enforce these boundaries; see [architecture](docs/architecture.md).
+Inbound adapters (HTTP with REST and GraphQL, the CLI, event consumers) call use cases in `app.application`, which apply rules from `app.domain` and depend only on ports. Outbound adapters implement the ports; `app.bootstrap` wires them with dishka. Import-linter contracts and `tests/test_architecture.py` enforce these boundaries; see [architecture](docs/architecture.md).
 
 ## Development
 
@@ -245,12 +276,13 @@ The MongoDB connection string of the todo history, `mongodb://USER:PASSWORD@HOST
 ```text
 src/app/domain/                 entities, rules, domain events and domain errors
 src/app/application/            use cases, ports (Protocol interfaces) and application errors
-src/app/adapters/inbound/http/  routers, wire schemas, problem details, middleware, auth, pagination
+src/app/adapters/inbound/http/  routers, GraphQL schema and context, wire schemas, problem details, middleware, auth, pagination
+src/app/adapters/inbound/cli/   Typer commands, exit codes and JSON output of the operator CLI
 src/app/adapters/inbound/events/ event consumer loop (retry, quarantine, ack/release) and the todo history handler
 src/app/adapters/messaging/     Transport port with Kafka and RabbitMQ (FastStream) transports
 src/app/adapters/wire/          published event contracts (TodoEventData, schema_version 1)
 src/app/adapters/outbound/      port implementations (memory/: todo unit of work, null cache, inline jobs; sql/: PostgreSQL; redis/: cache and job state; mongo/: todo history; taskiq.py: broker and job submission)
-src/app/bootstrap/              dishka providers, readiness checks, FastAPI factory, Taskiq and event workers
+src/app/bootstrap/              dishka providers, readiness checks, FastAPI factory, `hex-app` CLI, Taskiq and event workers
 src/app/config/                 Pydantic Settings with environment overrides and code defaults
 src/app/core/                   logs, metrics, tracing
 compose.yml                     production VPS service
@@ -290,6 +322,7 @@ The `todos` feature is meant to be copied, then deleted. When your first real fe
 
 - `src/app/domain/todos/`, `src/app/application/todos/`, `src/app/adapters/inbound/http/todos/`, and `src/app/adapters/outbound/memory/todos.py`
 - `src/app/adapters/outbound/sql/todos.py`, `migrations/versions/0002_todos.py` (add a revision that drops the table), `src/app/bootstrap/postgres.py` todo parts, and the todo parts of `tests/integration/`
+- `src/app/adapters/inbound/http/todos/graphql.py`, `src/app/adapters/inbound/cli/todos.py` and the todo parts of `src/app/bootstrap/http.py` (`graphql_router`)
 - `src/app/adapters/wire/todos.py`, `src/app/adapters/inbound/events/todos.py`, `src/app/adapters/outbound/mongo/todos_history.py`, `src/app/adapters/inbound/http/todos/history.py`, `src/app/bootstrap/mongodb.py` todo parts and the `history` entry of `CONSUMERS` in `src/app/bootstrap/workers.py`
 - the summary job parts of `src/app/bootstrap/taskiq.py`, `src/app/bootstrap/jobs.py` and the todo cache in `src/app/bootstrap/redis.py`
 - `MemoryTodosProvider` and `TodosProvider` in `src/app/bootstrap/ioc.py` and the todo `include_router` lines in `src/app/bootstrap/http.py`

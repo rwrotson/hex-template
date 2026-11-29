@@ -1,5 +1,6 @@
 import asyncio
 import contextvars
+import io
 import json
 import logging
 
@@ -27,6 +28,16 @@ def test_json_logs_include_trace_context(capsys: pytest.CaptureFixture[str]) -> 
     assert inside["level"] == "info"
     assert inside["trace_id"] == format(span.get_span_context().trace_id, "032x")
     assert "trace_id" not in outside
+
+
+def test_logs_go_to_the_given_stream(capsys: pytest.CaptureFixture[str]) -> None:
+    stream = io.StringIO()
+    configure_logging("INFO", "json", stream)
+
+    structlog.get_logger("test").info("to_stream")
+
+    assert json.loads(stream.getvalue())["event"] == "to_stream"
+    assert capsys.readouterr().out == ""
 
 
 def test_uvicorn_access_log_is_silenced() -> None:

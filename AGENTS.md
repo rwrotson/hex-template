@@ -50,7 +50,7 @@ If the default uv cache is not writable (for example, in an agent sandbox) and d
 
 ```
 bootstrap    src/app/bootstrap/          composition root: dishka providers, readiness, FastAPI factory, workers
-adapters     src/app/adapters/inbound/   driving adapters (http/: routers, problem details, auth; events/: consumers)
+adapters     src/app/adapters/inbound/   driving adapters (http/: REST and GraphQL routers, problem details, auth; cli/: operator CLI; events/: consumers)
              src/app/adapters/outbound/  driven adapters implementing ports (memory/, sql/, redis/, mongo/)
              src/app/adapters/messaging/ broker Transport port and Kafka/RabbitMQ transports
              src/app/adapters/wire/      published event contracts

@@ -1,16 +1,19 @@
 from datetime import UTC, datetime
-from typing import Final, cast
+from typing import Final, cast, override
 from uuid import uuid4
 
+import pytest
 from prometheus_client import REGISTRY
 from sqlalchemy import ClauseElement
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.adapters.outbound.sql.outbox import OutboxRow
 from app.adapters.outbound.sql.todos import SQLTodoRepository, SQLTodoUnitOfWork, TodoRow
 from app.adapters.wire.todos import TodoEventData
+from app.application.errors import DependencyUnavailableError
 from app.domain.todos.model import Todo, TodoEvent, TodoStatus
-from tests.adapters.outbound.sql.fakes import FakeSession
+from tests.adapters.outbound.sql.fakes import FakeResult, FakeSession
 
 DIALECT: Final = create_async_engine("postgresql+psycopg://").dialect
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -114,3 +117,43 @@ async def test_add_event_stages_the_wire_payload_in_the_outbox() -> None:
     }
     assert TodoEventData.model_validate(row.payload).to_domain() == event
     assert uow.todos is uow.todos
+
+
+class DownSession(FakeSession):
+    """Session whose database is unreachable."""
+
+    @override
+    async def execute(self, statement: ClauseElement) -> FakeResult:
+        """Fail like a refused connection."""
+        raise OperationalError("SELECT", {}, OSError("refused"))
+
+    @override
+    async def scalar(self, statement: ClauseElement) -> object | None:
+        """Fail like a refused connection."""
+        raise OperationalError("SELECT", {}, OSError("refused"))
+
+    @override
+    async def scalars(self, statement: ClauseElement) -> list[object]:
+        """Fail like a refused connection."""
+        raise OperationalError("SELECT", {}, OSError("refused"))
+
+    @override
+    async def commit(self) -> None:
+        """Fail like a refused connection."""
+        raise OperationalError("COMMIT", {}, OSError("refused"))
+
+
+async def test_an_unreachable_database_is_an_unavailable_dependency() -> None:
+    down = repository(DownSession())
+    unit_of_work = SQLTodoUnitOfWork(cast("AsyncSession", DownSession()), stage_events=False)
+
+    for call in (
+        down.get(TODO.id),
+        down.insert(TODO),
+        down.replace(TODO, 1),
+        down.page(None, 0, 10),
+        down.counts(),
+        unit_of_work.commit(),
+    ):
+        with pytest.raises(DependencyUnavailableError, match="OperationalError"):
+            await call

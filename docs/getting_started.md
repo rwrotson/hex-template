@@ -31,6 +31,17 @@ curl http://127.0.0.1:8000/api/v1/todo-summaries/$JOB
 
 The client chooses the todo ID, so repeating the create request returns the stored todo with 200 instead of creating a duplicate; the same ID with a different title returns 409. Completing requires the version the client last saw. Without `APP_POSTGRES__DSN` todos live in process memory and are lost on restart; see [Components](components.md).
 
+## GraphQL and the CLI
+
+```bash
+uv sync --extra graphql --extra cli
+APP_GRAPHQL__ENABLED=true uv run poe serve                      # POST /graphql; GraphiQL at GET /graphql in development
+uv run hex-app todos create "From the CLI"                      # JSON on stdout; exit codes 1, 3 and 70 on failure
+uv run hex-app todos list --status open
+```
+
+Without PostgreSQL each CLI call has its own in-memory todos, so use the PostgreSQL section below to see commands share data. See the README for the GraphQL fields and CLI commands.
+
 ## JWT and Keycloak
 
 ```bash

@@ -5,7 +5,7 @@ from typing import Final
 
 import structlog
 from dishka.integrations.starlette import ContainerMiddleware
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.routing import APIRoute
@@ -30,6 +30,26 @@ UNTRACED_URLS: Final[str] = "/live,/ready,/metrics"
 def operation_id(route: APIRoute) -> str:
     """Generate stable OpenAPI operation IDs such as `todos-create`."""
     return f"{route.tags[0]}-{route.name}" if route.tags else route.name
+
+
+def graphql_router(config: Settings) -> APIRouter:
+    """Build the GraphQL router; the extra is imported only when GraphQL is enabled."""
+    from app.adapters.inbound.http.graphql import graphql_router as build  # noqa: PLC0415
+    from app.adapters.inbound.http.todos.graphql import (  # noqa: PLC0415
+        TodoHistoryQuery,
+        TodoMutation,
+        TodoQuery,
+    )
+
+    queries: list[type] = [TodoQuery]
+    if history_enabled(config):
+        queries.append(TodoHistoryQuery)
+    return build(
+        queries,
+        [TodoMutation],
+        max_depth=config.graphql.max_depth,
+        graphiql=config.resolved_docs_enabled,
+    )
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -83,6 +103,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(todo_summaries_router)
     if history_enabled(config):
         application.include_router(todo_history_router)
+
+    if config.graphql.enabled:
+        application.include_router(graphql_router(config), prefix="/graphql")
 
     tracer_provider = configure_tracing(config.otlp_endpoint, config.name)
     if tracer_provider is not None:

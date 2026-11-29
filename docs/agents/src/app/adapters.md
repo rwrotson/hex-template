@@ -12,7 +12,19 @@
 - `health.py`: `/live`, `/ready` and `/metrics` over the `ReadinessProbe` port; `/live` never touches dependencies.
 - `pagination.py`: `Offset`, `Limit`, `Page[T]` and `paginate()`.
 - Feature routers live in `http/<feature>/`, use `route_class=DishkaRoute` and `FromDishka[UseCase]`, require a scope on every route, and map domain objects to response schemas. Wire schemas forbid unknown fields; business validation stays in the domain.
+- A `TodoNotFoundError` and every other error reaches REST, GraphQL and the CLI unchanged; add a row to `ERRORS` in `errors.py` for a new kind, and the same code to the CLI table.
 - Test status codes, response schemas, problem details and authentication in `tests/adapters/inbound/http/`. See the [test guide](../../tests.md).
+
+## GraphQL (`inbound/http/graphql.py`, `http/todos/graphql.py`; extra `graphql`)
+
+- `graphql.py` is platform code: `Context` (application container from `app.state.dishka_container`, the `Authenticator`, the `Authorization` header; `require(scope)` and `scope()`, which opens one request scope per resolver because fields run concurrently), `SafeSchema.process_errors` (sets `extensions.code` through `error_kind()` from `errors.py`, so codes match REST; unmapped exceptions become `INTERNAL` with the generic message and a log line; validation failures without an original exception are `INVALID_INPUT`) and `graphql_router(queries, mutations, max_depth=, graphiql=)` (`merge_types`, `QueryDepthLimiter`, no GET queries, no subscriptions). It imports no feature.
+- `todos/graphql.py` holds the Strawberry types (`TodoNode`, `TodoPage`, `TodoEventNode`), `TodoQuery`, `TodoHistoryQuery` (merged only when the history is wired) and `TodoMutation`. Resolvers call `await info.context.require(READ_SCOPE or WRITE_SCOPE)` first (scopes are imported from `rest.py`), open `info.context.scope()`, resolve a use case and map the domain object; they contain no rules. A feature adds its query and mutation classes and bootstrap passes them to `graphql_router()`.
+- `bootstrap/http.py` imports both modules only when `settings.graphql.enabled`, so Strawberry never loads otherwise. Test through the TestClient in `tests/adapters/inbound/http/test_graphql.py`: error codes, scopes, depth limit, disabled route, the bearer header.
+
+## CLI (`inbound/cli/`; extra `cli`)
+
+- `runtime.py`: `ContainerFactory`, exit codes `REJECTED` 1, `UNAVAILABLE` 3 and `INTERNAL` 70, its own small `ERRORS` table of codes (the CLI must not import `inbound/http`; `tests/adapters/inbound/cli/test_cli.py` keeps it in step with the REST table), `invoke()` (one container per command, a request scope, `CODE: message` on stderr, `OSError` counts as unavailable, unexpected errors are logged and print only a generic message), `emit()` (JSON through `TypeAdapter`), `Page` and `paginate()`.
+- `todos.py`: `todos_commands(with_history=)` builds the Typer group; commands only parse arguments, call `invoke()` with a use case and `emit()` the result. No token, no scope check: the CLI is a trusted operator tool. Test with `typer.testing.CliRunner` and a container factory that shares one `MemoryTodoStore` (in-memory state is per container).
 
 ## Events (`inbound/events/`), messaging and wire
 

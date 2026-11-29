@@ -6,9 +6,8 @@ from uuid import UUID
 from opentelemetry import propagate
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.outbound.sql.outbox import OutboxRow
+from app.adapters.outbound.sql.outbox import OutboxRow, database
 from app.application.ports import JsonValue, UnitOfWork
-from app.core.metrics import observe_database_operation
 
 
 class SQLUnitOfWork(UnitOfWork):
@@ -38,7 +37,7 @@ class SQLUnitOfWork(UnitOfWork):
     @override
     async def commit(self) -> None:
         """Commit staged rows and events together."""
-        async with observe_database_operation("postgres", "commit"):
+        async with database("commit"):
             await self.session.commit()
 
     def stage(

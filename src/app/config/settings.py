@@ -199,6 +199,20 @@ class MongoDBSettings(BaseModel):
     )
 
 
+class GraphQLSettings(BaseModel):
+    """GraphQL endpoint at `/graphql` over the same use cases as REST (extra `graphql`)."""
+
+    enabled: bool = Field(
+        default=False,
+        description="Mount /graphql; requires the graphql extra; GraphiQL follows docs_enabled",
+    )
+    max_depth: int = Field(
+        default=10,
+        ge=1,
+        description="Deepest selection nesting a GraphQL query may have",
+    )
+
+
 class Settings(BaseSettings):
     """Load application and optional component settings from the environment."""
 
@@ -257,6 +271,9 @@ class Settings(BaseSettings):
         description="Seconds to reuse the last readiness result",
     )
     auth: AuthSettings = Field(default_factory=AuthSettings, description="Authentication")
+    graphql: GraphQLSettings = Field(
+        default_factory=GraphQLSettings, description="GraphQL endpoint"
+    )
     postgres: PostgresSettings | None = Field(
         default=None,
         description="PostgreSQL storage; todos stay in process memory when unset",

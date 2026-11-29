@@ -32,6 +32,9 @@ dependencies = [
     "dishka>=1.10.1",
 ]
 
+[project.scripts]
+hex-app = "app.bootstrap.cli:main"
+
 [project.urls]
 Repository = "https://github.com/rwrotson/hex-template"
 Documentation = "https://rwrotson.github.io/hex-template"
@@ -61,6 +64,13 @@ mongodb = [
 jwt = [
     "httpx2>=2.13.1",
     "pyjwt[crypto]>=2.15.1",
+]
+graphql = [
+    "graphql-core>=3.3.2",
+    "strawberry-graphql>=0.341.3",
+]
+cli = [
+    "typer>=0.29.3",
 ]
 
 [dependency-groups]
@@ -308,6 +318,10 @@ forbidden_modules = [
     "jwt",
     "httpx2",
     "cryptography",
+    "strawberry",
+    "graphql",
+    "typer",
+    "click",
 ]
 
 [[tool.importlinter.contracts]]
@@ -343,6 +357,10 @@ forbidden_modules = [
     "jwt",
     "httpx2",
     "cryptography",
+    "strawberry",
+    "graphql",
+    "typer",
+    "click",
 ]
 
 [[tool.importlinter.contracts]]
@@ -380,7 +398,7 @@ exhaustive = true
 name = "Inbound adapter packages are independent"
 type = "layers"
 containers = ["app.adapters.inbound"]
-layers = ["events | http"]
+layers = ["cli | events | http"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -388,6 +406,13 @@ name = "Event consumer modules layers"
 type = "layers"
 containers = ["app.adapters.inbound.events"]
 layers = ["todos", "consumer"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "CLI adapter modules layers"
+type = "layers"
+containers = ["app.adapters.inbound.cli"]
+layers = ["todos", "runtime"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -401,14 +426,19 @@ exhaustive = true
 name = "HTTP adapter modules layers"
 type = "layers"
 containers = ["app.adapters.inbound.http"]
-layers = ["todos", "errors | health | jwt_verifier | middleware | pagination", "auth | problems"]
+layers = [
+    "todos",
+    "graphql",
+    "errors | health | jwt_verifier | middleware | pagination",
+    "auth | problems",
+]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
 name = "HTTP todo routers layers"
 type = "layers"
 containers = ["app.adapters.inbound.http.todos"]
-layers = ["history", "rest | summaries"]
+layers = ["history | graphql", "rest | summaries"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -465,7 +495,7 @@ name = "Bootstrap modules layers"
 type = "layers"
 containers = ["app.bootstrap"]
 layers = [
-    "http | jobs | workers",
+    "cli | http | jobs | workers",
     "ioc",
     "auth | events | mongodb | postgres | redis | taskiq",
     "readiness",
@@ -506,6 +536,7 @@ forbidden_modules = [
     "click",
     "cffi",
     "colorama",
+    "cross_web",
     "coverage",
     "cryptography",
     "csscompressor",
@@ -565,6 +596,7 @@ forbidden_modules = [
     "questionary",
     "requests",
     "rich",
+    "shellingham",
     "six",
     "taskiq_dependencies",
     "termcolor",

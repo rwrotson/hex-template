@@ -22,6 +22,8 @@ OPTIONAL_DRIVERS: Final[tuple[str, ...]] = (
     "httpx",
     "httpx2",
     "strawberry",
+    "graphql",
+    "click",
     "typer",
 )
 

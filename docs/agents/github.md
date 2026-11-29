@@ -3,8 +3,8 @@
 - `.github/workflows/ci.yml` triggers on push/PR to `main` and `dev` and is reusable via `workflow_call`. Workflow permissions are `contents: read`; actions are pinned to commit SHAs. Parallel jobs:
     - **`quality`** — `poe fmt-check`, `poe lint`, `poe lint-imports`, `poe typecheck`.
     - **`test`** — `poe test` (95% branch coverage) on Ubuntu.
-    - **`lowest`** — installs the lowest allowed direct dependencies (`--resolution lowest-direct`, with the `postgres` and `redis` extras; the `rabbitmq` test skips) and runs pytest; it checks the declared lower bounds, which the lock does not.
-    - **`integration`** — starts PostgreSQL and Redis services (`APP_REDIS__DSN`), applies migrations (`poe migrate`), compares them with the models (`alembic check`) and runs `poe test-live`.
+    - **`lowest`** — installs the lowest allowed direct dependencies (`--resolution lowest-direct`, with every extra) and runs pytest; it checks the declared lower bounds, which the lock does not.
+    - **`integration`** — starts PostgreSQL, Redis, MongoDB, RabbitMQ and Kafka services (`APP_REDIS__DSN`, `APP_MONGODB__DSN`, `APP_EVENTS__RABBITMQ_URL`, `APP_EVENTS__KAFKA_BOOTSTRAP_SERVERS`), applies migrations (`poe migrate`), compares them with the models (`alembic check`) and runs `poe test-live`.
     - **`build`** — `uv build`, `properdocs build --strict`, `poe audit`.
     - **`container`** — builds the `production` image and scans it with Trivy (CRITICAL/HIGH vulnerabilities with an available fix fail the job), then smoke-tests it: runs the image detached on port 8000 and polls `/live` (with `Host: localhost`, an allowed host) for up to 30 seconds; container logs are printed on failure and the container is always removed.
 - `.github/workflows/release.yml` triggers on version tags (`v*`) and manual `workflow_dispatch`. It runs CI first, then:

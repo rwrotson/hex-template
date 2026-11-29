@@ -11,6 +11,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.adapters.outbound.sql.base import Base
 from app.adapters.outbound.sql.unit_of_work import SQLUnitOfWork
+from app.adapters.wire.todos import TodoEventData
 from app.application.todos.ports import TodoRepository, TodoUnitOfWork
 from app.core.metrics import observe_database_operation
 from app.domain.todos.model import TITLE_MAX_LENGTH, Todo, TodoEvent, TodoStatus
@@ -136,13 +137,6 @@ class SQLTodoUnitOfWork(SQLUnitOfWork, TodoUnitOfWork):
         self.stage(
             event.event_id,
             str(event.todo_id),
-            {
-                "event_id": str(event.event_id),
-                "todo_id": str(event.todo_id),
-                "version": event.version,
-                "occurred_at": event.occurred_at.isoformat(),
-                "type": event.type,
-                "status": event.status.value,
-            },
+            TodoEventData.from_domain(event).model_dump(mode="json"),
             event.occurred_at,
         )

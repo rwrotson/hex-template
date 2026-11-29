@@ -13,6 +13,12 @@ Each HTTP request receives a UUID `X-Request-ID`. A valid incoming UUID is prese
 | `app_database_operations_total` | Database adapter operations by backend, operation name and result |
 | `app_database_operation_duration_seconds` | Duration histogram for database adapter operations |
 | `app_jobs_total` | Background job executions by job name and outcome (`succeeded` or `unsuccessful`, which includes a skipped redelivery); exported by the Taskiq worker on port 9100 (`/metrics`), not by the API |
+| `app_outbox_pending`, `app_outbox_failed` | Outbox events waiting for delivery and events that exhausted their attempts; sampled by the relay after each batch |
+| `app_outbox_oldest_pending_seconds` | Age of the oldest pending outbox event; alert when it keeps growing |
+| `app_outbox_publications_total` | Relay publication attempts by resulting state (`delivered`, `pending` for a retry, `failed`) |
+| `app_events_consumed_total` | Consumed events by consumer and outcome (`processed`, `quarantined`, `released`) |
+
+Event workers (`python -m app.bootstrap.workers`) serve their metrics, including `app_dependency_available` for the checks they need, on port 9100 (`--metrics-port` changes it) and not on the API port. The relay publishes each event in a producer span whose parent is the trace of the request that staged it (the outbox row keeps the W3C trace context), and the context travels in the message headers, so a consumer's span continues the same trace. Worker log records carry `event_id` while an event is published.
 
 The Prometheus client also exposes its default Python and process metrics. `/metrics` runs the same bounded, concurrent readiness checks as `/ready` before exporting, reusing a result younger than `APP_READINESS_CACHE_TTL`. Database adapters record operations with `observe_database_operation()` from `app.core.metrics`; the in-memory defaults record none. Avoid raw paths, IDs, query text, or user data in labels. `/metrics` shares the application port and must be restricted by the external reverse proxy. The production Compose file binds the application only to host localhost. The default container uses one worker, avoiding Prometheus multiprocess setup.
 

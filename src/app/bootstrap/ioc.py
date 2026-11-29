@@ -100,6 +100,11 @@ class TodosProvider(Provider):
     get_summary = provide(GetSummary)
 
 
+def history_enabled(settings: Settings) -> bool:
+    """Report whether the todo history runs: it needs MongoDB and the events that feed it."""
+    return settings.mongodb is not None and settings.events is not None
+
+
 def make_container(settings: Settings, *extra: Provider) -> AsyncContainer:
     """Assemble the providers for `settings`; `extra` providers override earlier ones."""
     components: list[Provider] = []
@@ -115,6 +120,10 @@ def make_container(settings: Settings, *extra: Provider) -> AsyncContainer:
         from app.bootstrap.taskiq import JobsProvider  # noqa: PLC0415 - lazy optional driver
 
         components.append(JobsProvider())
+    if history_enabled(settings):
+        from app.bootstrap.mongodb import MongoProvider  # noqa: PLC0415 - lazy optional driver
+
+        components.append(MongoProvider())
 
     return make_async_container(
         PlatformProvider(),

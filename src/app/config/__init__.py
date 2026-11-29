@@ -1,6 +1,8 @@
 from app.config.settings import (
     AuthSettings,
+    EventsSettings,
     JobsSettings,
+    MongoDBSettings,
     PostgresSettings,
     RedisSettings,
     Settings,
@@ -9,7 +11,9 @@ from app.config.settings import (
 
 __all__ = [
     "AuthSettings",
+    "EventsSettings",
     "JobsSettings",
+    "MongoDBSettings",
     "PostgresSettings",
     "RedisSettings",
     "Settings",

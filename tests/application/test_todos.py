@@ -6,13 +6,16 @@ import pytest
 from app.adapters.outbound.memory.jobs import InlineJobs
 from app.adapters.outbound.memory.todos import MemoryTodoStore, MemoryTodoUnitOfWork
 from app.application.errors import NotFoundError
+from app.application.todos.ports import TodoHistory
 from app.application.todos.use_cases import (
     BuildSummary,
     CompleteTodo,
     CreateTodo,
+    GetHistory,
     GetSummary,
     GetTodo,
     ListTodos,
+    RecordHistory,
     RequestSummary,
     TodoIdConflictError,
     TodoNotFoundError,
@@ -20,7 +23,8 @@ from app.application.todos.use_cases import (
 )
 from app.domain.errors import InvalidInputError, InvalidStateError
 from app.domain.todos.model import TodoStatus
-from tests.fakes import RecordingCache
+from tests.contracts.todo_history import TodoHistoryContract
+from tests.fakes import MemoryHistory, RecordingCache
 
 
 @pytest.fixture
@@ -149,3 +153,30 @@ async def test_summary_jobs_are_scoped_to_their_owner(store: MemoryTodoStore) ->
     assert await GetSummary(jobs)(job_id, "alice") == requested
     with pytest.raises(NotFoundError):
         await GetSummary(jobs)(job_id, "bob")
+
+
+class TestMemoryHistory(TodoHistoryContract):
+    @pytest.fixture
+    def history(self) -> TodoHistory:
+        return MemoryHistory()
+
+
+async def test_history_records_events_and_lists_one_extra(store: MemoryTodoStore) -> None:
+    history = MemoryHistory()
+    todo, _ = await CreateTodo(MemoryTodoUnitOfWork(store))(uuid4(), "Todo", None)
+    await CompleteTodo(MemoryTodoUnitOfWork(store), RecordingCache())(todo.id, 1)
+    for event in store.events:
+        await RecordHistory(history)(event)
+
+    events = await GetHistory(MemoryTodoUnitOfWork(store), history)(todo.id, 0, 1)
+
+    assert [event.version for event in events] == [2, 1]
+
+
+async def test_history_of_a_missing_todo_is_not_found(store: MemoryTodoStore) -> None:
+    get_history = GetHistory(MemoryTodoUnitOfWork(store), MemoryHistory())
+
+    with pytest.raises(TodoNotFoundError):
+        await get_history(uuid4(), 0, 10)
+    with pytest.raises(InvalidInputError):
+        await get_history(uuid4(), -1, 10)

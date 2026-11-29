@@ -1,12 +1,7 @@
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from typing import cast
-
 import pytest
-from dishka import Provider, Scope, provide
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.inbound.http.health import ReadinessProbe
 from app.adapters.outbound.memory.todos import MemoryTodoUnitOfWork
@@ -16,6 +11,7 @@ from app.bootstrap.http import create_app
 from app.bootstrap.ioc import make_container
 from app.bootstrap.postgres import postgres_settings
 from app.config import AuthSettings, PostgresSettings, Settings
+from tests.bootstrap.fakes import FakeEngine, with_engine
 
 DSN = "postgresql+psycopg://app:secret@127.0.0.1:1/app"
 
@@ -28,44 +24,6 @@ def configured(*, disabled: bool = False) -> Settings:
         auth=AuthSettings(disabled=disabled),
         postgres=PostgresSettings(dsn=SecretStr(DSN), pool_size=2, connect_timeout=1),
     )
-
-
-class FakeConnection:
-    """Connection that records executed statements."""
-
-    def __init__(self, statements: list[str], error: Exception | None) -> None:
-        self._statements = statements
-        self._error = error
-
-    async def execute(self, statement: object) -> None:
-        """Record a statement or fail like an unmigrated database."""
-        if self._error is not None:
-            raise self._error
-        self._statements.append(str(statement))
-
-
-class FakeEngine:
-    """Engine whose connections record statements."""
-
-    def __init__(self, error: Exception | None = None) -> None:
-        self.statements: list[str] = []
-        self._error = error
-
-    @asynccontextmanager
-    async def connect(self) -> AsyncIterator[FakeConnection]:
-        """Open a fake connection."""
-        yield FakeConnection(self.statements, self._error)
-
-
-def with_engine(engine: FakeEngine) -> Provider:
-    """Provide a fake engine in place of the real one."""
-
-    class FakeEngineProvider(Provider):
-        @provide(scope=Scope.APP)
-        def engine(self) -> AsyncEngine:
-            return cast("AsyncEngine", engine)
-
-    return FakeEngineProvider()
 
 
 async def test_postgres_replaces_the_memory_unit_of_work() -> None:

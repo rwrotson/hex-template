@@ -6,11 +6,22 @@ from uuid import UUID
 
 from app.application.errors import ConflictError, NotFoundError
 from app.application.ports import Job
-from app.application.todos.ports import TodoCache, TodoSummaryJobs, TodoUnitOfWork
+from app.application.todos.ports import (
+    TodoCache,
+    TodoHistory,
+    TodoSummaryJobs,
+    TodoUnitOfWork,
+)
 from app.domain.errors import InvalidInputError
 from app.domain.todos.model import Todo, TodoEvent, TodoStatus
 
 MAX_PAGE_SIZE: Final[int] = 100
+
+
+def check_page(offset: int, limit: int) -> None:
+    """Reject an offset or page size outside the supported range."""
+    if offset < 0 or not 1 <= limit <= MAX_PAGE_SIZE:
+        raise InvalidInputError(f"Offset must be >= 0 and limit 1 to {MAX_PAGE_SIZE}")
 
 
 @final
@@ -126,10 +137,39 @@ class ListTodos:
 
     async def __call__(self, status: TodoStatus | None, offset: int, limit: int) -> Sequence[Todo]:
         """Return up to `limit + 1` todos starting at `offset`."""
-        if offset < 0 or not 1 <= limit <= MAX_PAGE_SIZE:
-            raise InvalidInputError(f"Offset must be >= 0 and limit 1 to {MAX_PAGE_SIZE}")
+        check_page(offset, limit)
         async with self.unit_of_work as unit_of_work:
             return await unit_of_work.todos.page(status, offset, limit + 1)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class GetHistory:
+    """List the recorded events of an existing todo, fetching one extra item."""
+
+    unit_of_work: TodoUnitOfWork
+    history: TodoHistory
+
+    async def __call__(self, todo_id: UUID, offset: int, limit: int) -> Sequence[TodoEvent]:
+        """Return up to `limit + 1` events, newest first, or raise `TodoNotFoundError`."""
+        check_page(offset, limit)
+        async with self.unit_of_work as unit_of_work:
+            todo = await unit_of_work.todos.get(todo_id)
+        if todo is None:
+            raise TodoNotFoundError(todo_id)
+        return await self.history.page(todo_id, offset, limit + 1)
+
+
+@final
+@dataclass(frozen=True, slots=True)
+class RecordHistory:
+    """Project a consumed todo event into the history."""
+
+    history: TodoHistory
+
+    async def __call__(self, event: TodoEvent) -> None:
+        """Record the event idempotently."""
+        await self.history.add(event)
 
 
 @final

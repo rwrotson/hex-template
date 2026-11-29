@@ -49,7 +49,14 @@ redis = [
     "taskiq-redis>=1.2.4",
 ]
 rabbitmq = [
+    "faststream[rabbit]>=0.7.9",
     "taskiq-aio-pika>=0.6.1",
+]
+kafka = [
+    "faststream[kafka]>=0.7.9",
+]
+mongodb = [
+    "pymongo>=4.20.2",
 ]
 
 [dependency-groups]
@@ -290,6 +297,10 @@ forbidden_modules = [
     "taskiq_redis",
     "taskiq_aio_pika",
     "aio_pika",
+    "faststream",
+    "aiokafka",
+    "pymongo",
+    "bson",
 ]
 
 [[tool.importlinter.contracts]]
@@ -318,6 +329,10 @@ forbidden_modules = [
     "taskiq_redis",
     "taskiq_aio_pika",
     "aio_pika",
+    "faststream",
+    "aiokafka",
+    "pymongo",
+    "bson",
 ]
 
 [[tool.importlinter.contracts]]
@@ -345,10 +360,31 @@ layers = ["bootstrap", "adapters", "application", "domain", "config | core"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-name = "Inbound and outbound adapters are independent"
+name = "Inbound and outbound adapters are independent and share messaging and wire contracts"
 type = "layers"
 containers = ["app.adapters"]
-layers = ["inbound | outbound"]
+layers = ["inbound | outbound", "messaging | wire"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Inbound adapter packages are independent"
+type = "layers"
+containers = ["app.adapters.inbound"]
+layers = ["events | http"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Event consumer modules layers"
+type = "layers"
+containers = ["app.adapters.inbound.events"]
+layers = ["todos", "consumer"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Messaging transports are independent"
+type = "layers"
+containers = ["app.adapters.messaging"]
+layers = ["kafka | rabbit", "transport"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -359,17 +395,17 @@ layers = ["todos", "errors | health | middleware | pagination", "auth | problems
 exhaustive = true
 
 [[tool.importlinter.contracts]]
-name = "HTTP todo routers are independent"
+name = "HTTP todo routers layers"
 type = "layers"
 containers = ["app.adapters.inbound.http.todos"]
-layers = ["rest | summaries"]
+layers = ["history", "rest | summaries"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
 name = "Outbound adapter packages layers"
 type = "layers"
 containers = ["app.adapters.outbound"]
-layers = ["taskiq", "memory | redis | sql"]
+layers = ["taskiq", "memory | mongo | redis | sql"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -418,7 +454,12 @@ exhaustive = true
 name = "Bootstrap modules layers"
 type = "layers"
 containers = ["app.bootstrap"]
-layers = ["http | jobs", "ioc", "postgres | redis | taskiq", "readiness"]
+layers = [
+    "http | jobs | workers",
+    "ioc",
+    "events | mongodb | postgres | redis | taskiq",
+    "readiness",
+]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -437,6 +478,8 @@ forbidden_modules = [
     "annotated_types",
     "anyio",
     "aiohappyeyeballs",
+    "aiokafka",
+    "aio_pika",
     "aiohttp",
     "aiormq",
     "aiosignal",
@@ -457,9 +500,11 @@ forbidden_modules = [
     "dateutil",
     "decli",
     "deprecated",
+    "dns",
     "distlib",
     "dotenv",
     "execnet",
+    "fast_depends",
     "filelock",
     "frozenlist",
     "ghp_import",

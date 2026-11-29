@@ -39,6 +39,28 @@ JOBS: Final[Counter] = Counter(
     "Background job executions by job name and outcome",
     ["job", "status"],
 )
+OUTBOX_PENDING: Final[Gauge] = Gauge(
+    "app_outbox_pending",
+    "Outbox events waiting for delivery, sampled by the relay",
+)
+OUTBOX_FAILED: Final[Gauge] = Gauge(
+    "app_outbox_failed",
+    "Outbox events that exhausted their publication attempts, sampled by the relay",
+)
+OUTBOX_OLDEST_AGE: Final[Gauge] = Gauge(
+    "app_outbox_oldest_pending_seconds",
+    "Age of the oldest pending outbox event, sampled by the relay",
+)
+OUTBOX_PUBLICATIONS: Final[Counter] = Counter(
+    "app_outbox_publications_total",
+    "Outbox publication attempts by resulting state: delivered, pending (retry) or failed",
+    ["status"],
+)
+EVENTS_CONSUMED: Final[Counter] = Counter(
+    "app_events_consumed_total",
+    "Consumed events by consumer and outcome: processed, quarantined or released",
+    ["consumer", "status"],
+)
 
 
 @asynccontextmanager

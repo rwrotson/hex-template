@@ -49,3 +49,15 @@ class TodoCache(Cache[UUID, Todo], Protocol):
 
 class TodoSummaryJobs(Jobs, Protocol):
     """Jobs that count todos by status."""
+
+
+class TodoHistory(Protocol):
+    """Projection of todo events; recording an identical event again is a no-op."""
+
+    async def add(self, event: TodoEvent) -> None:
+        """Record an event; raise `ConflictError` if its ID or todo version holds another event."""
+        ...
+
+    async def page(self, todo_id: UUID, offset: int, limit: int) -> Sequence[TodoEvent]:
+        """Return the events of one todo, newest version first."""
+        ...

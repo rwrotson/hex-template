@@ -8,7 +8,9 @@ from pydantic import SecretStr, ValidationError
 
 from app.config import (
     AuthSettings,
+    EventsSettings,
     JobsSettings,
+    MongoDBSettings,
     PostgresSettings,
     RedisSettings,
     Settings,
@@ -126,6 +128,48 @@ def test_rabbitmq_transport_requires_the_url() -> None:
         JobsSettings(transport="rabbitmq")
 
     assert JobsSettings().transport == "redis"
+
+
+def test_events_and_mongodb_read_nested_variables_and_hide_secrets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("APP_POSTGRES__DSN", DSN)
+    monkeypatch.setenv("APP_EVENTS__TRANSPORT", "rabbitmq")
+    monkeypatch.setenv("APP_EVENTS__RABBITMQ_URL", "amqp://app:hidden@localhost/")
+    monkeypatch.setenv("APP_MONGODB__DSN", "mongodb://app:concealed@localhost:27017")
+    monkeypatch.setenv("APP_MONGODB__DATABASE", "history")
+
+    settings = load_settings()
+
+    assert settings.events is not None
+    assert settings.mongodb is not None
+    assert (settings.events.transport, settings.events.destination) == (
+        "rabbitmq",
+        "app.todo-events",
+    )
+    assert settings.mongodb.database == "history"
+    assert "hidden" not in repr(settings.events)
+    assert "concealed" not in repr(settings.mongodb)
+
+
+def test_events_require_postgres_and_mongodb_requires_events() -> None:
+    mongodb = MongoDBSettings(dsn=SecretStr("mongodb://localhost:27017"))
+    postgres = PostgresSettings(dsn=SecretStr(DSN))
+
+    with pytest.raises(ValidationError, match="APP_POSTGRES__DSN"):
+        Settings(events=EventsSettings())
+    with pytest.raises(ValidationError, match="APP_EVENTS__"):
+        Settings(postgres=postgres, mongodb=mongodb)
+
+    settings = Settings(postgres=postgres, events=EventsSettings(), mongodb=mongodb)
+
+    assert settings.events is not None
+    assert settings.events.transport == "kafka"
+
+
+def test_rabbitmq_events_require_the_url() -> None:
+    with pytest.raises(ValidationError, match="APP_EVENTS__RABBITMQ_URL"):
+        EventsSettings(transport="rabbitmq")
 
 
 def test_env_example_documents_every_setting() -> None:

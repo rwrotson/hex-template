@@ -1,6 +1,6 @@
 # hex-template
 
-A GitHub template for a typed FastAPI service built with ports and adapters (hexagonal architecture) and [dishka](https://dishka.readthedocs.io/) dependency injection. The domain and application layers use only the standard library, every port has an in-memory adapter, and the service starts without credentials or external services. PostgreSQL storage with migrations (`postgres` extra) and a Redis cache with Taskiq background jobs (`redis` extra, `rabbitmq` for the RabbitMQ job transport) are opt-in components.
+A GitHub template for a typed FastAPI service built with ports and adapters (hexagonal architecture) and [dishka](https://dishka.readthedocs.io/) dependency injection. The domain and application layers use only the standard library, every port has an in-memory adapter, and the service starts without credentials or external services. PostgreSQL storage with migrations (`postgres` extra) and a Redis cache with Taskiq background jobs (`redis` extra, `rabbitmq` for the RabbitMQ job transport) are opt-in components, as are todo events through a transactional outbox to Kafka (`kafka` extra) or RabbitMQ (`rabbitmq` extra) with a relay and idempotent consumers, and a MongoDB history projection (`mongodb` extra).
 
 ## What Is Included
 
@@ -9,6 +9,7 @@ A GitHub template for a typed FastAPI service built with ports and adapters (hex
 - `/live` and dependency-aware `/ready`, RFC 9457 problem details with a machine-readable `code`, OpenAPI at `/docs` outside production
 - Strict MyPy, Ruff, import-linter layer contracts, an architecture test that keeps platform code independent of features, pytest with a 95% coverage gate, parallel (xdist) random-order runs, and sockets blocked outside live tests, a lowest-dependency test job, uv, poethepoet, pre-commit, Commitizen
 - Optional PostgreSQL unit of work (SQLAlchemy async, psycopg 3) with idempotent inserts, versioned updates, outbox and quarantine tables, Alembic migrations and a migrated-schema readiness check
+- Optional events: outbox rows staged in the todo transaction, a leased relay with retries and backoff, at-least-once consumers that retry, quarantine and release, a `retry-event` command, and a MongoDB todo history at `/api/v1/todos/{id}/history`
 - Multi-stage Docker image with cached dependency layers, hot reload Compose, VPS Compose with log rotation
 - Release images for amd64 and arm64 on GHCR, ProperDocs reference on GitHub Pages
 
@@ -114,6 +115,23 @@ uv run taskiq worker app.bootstrap.jobs:broker --workers 1     # separate proces
 
 `POST /api/v1/todo-summaries` then enqueues the job and `GET /api/v1/todo-summaries/{id}` reports `queued`, `running`, `succeeded` or `failed`. Keep one worker process, because the Prometheus client is not multiprocess. `/ready` lists `redis` and `jobs`; a Redis outage turns `/ready` into 503, cache reads degrade to misses, and `/live` stays up. Jobs require `APP_REDIS__DSN`; set `APP_JOBS__TRANSPORT=rabbitmq` and `APP_JOBS__RABBITMQ_URL` (extra `rabbitmq`) to carry the tasks over RabbitMQ. The live Redis tests run with `poe test-live` when `APP_REDIS__DSN` is set (they are skipped otherwise).
 
+## Events and the todo history
+
+With `APP_EVENTS__*` set (requires PostgreSQL) every todo change also stages an event in the `outbox` table of the same transaction; the API never talks to the broker. The relay publishes the outbox to Kafka (extra `kafka`) or RabbitMQ (extra `rabbitmq`), and the `history` consumer projects the events into MongoDB (extra `mongodb`), which enables `GET /api/v1/todos/{id}/history`:
+
+```bash
+docker compose -f compose.yml -f compose.dev.yml --profile postgres --profile kafka --profile mongodb up -d postgres kafka mongodb
+export APP_POSTGRES__DSN=postgresql+psycopg://app:app@localhost:5432/app
+export APP_EVENTS__TRANSPORT=kafka APP_EVENTS__KAFKA_BOOTSTRAP_SERVERS=localhost:9092
+export APP_MONGODB__DSN=mongodb://localhost:27017
+uv run poe migrate
+uv run python -m app.bootstrap.workers relay                              # metrics on :9100
+uv run python -m app.bootstrap.workers history --metrics-port 9101        # second worker on the same host
+uv run python -m app.bootstrap.workers retry-event EVENT_UUID             # retry a failed outbox event
+```
+
+Delivery is at least once and consumers are idempotent; messages that cannot be applied are kept in `event_quarantine`. `/ready` of the API lists `mongodb` but not the broker; each worker keeps `/tmp/app-worker-ready` while its own dependencies (PostgreSQL, the broker, MongoDB for `history`) answer. Use `APP_EVENTS__TRANSPORT=rabbitmq` with `APP_EVENTS__RABBITMQ_URL` and the `rabbitmq` profile for RabbitMQ. The live tests cover each transport when `APP_EVENTS__KAFKA_BOOTSTRAP_SERVERS`, `APP_EVENTS__RABBITMQ_URL` and `APP_MONGODB__DSN` are set. See the [operations runbook](docs/operations.md) for recovery and transport switches.
+
 ## Docs
 
 ```bash
@@ -138,7 +156,7 @@ Bump type is inferred automatically: `fix:` → patch, `feat:` → minor, `feat!
 
 ## Configuration
 
-`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Nested sections use `__`, for example `APP_AUTH__DISABLED`. `APP_AUTH__DISABLED=true` is for development only; `Settings` rejects it when `APP_ENVIRONMENT=production`. PostgreSQL is enabled by `APP_POSTGRES__DSN` and tuned with `APP_POSTGRES__POOL_SIZE`, `MAX_OVERFLOW`, `POOL_TIMEOUT` and `CONNECT_TIMEOUT`; production requires it. Redis is enabled by `APP_REDIS__DSN` (pool, timeouts and `CACHE_TTL` under `APP_REDIS__`); background jobs by any `APP_JOBS__` variable (`TRANSPORT`, `RABBITMQ_URL`, `TTL`, `QUEUE_NAME`) and require Redis. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
+`app.config.Settings` defines defaults in code and reads `APP_*` environment variables and `.env`. Nested sections use `__`, for example `APP_AUTH__DISABLED`. `APP_AUTH__DISABLED=true` is for development only; `Settings` rejects it when `APP_ENVIRONMENT=production`. PostgreSQL is enabled by `APP_POSTGRES__DSN` and tuned with `APP_POSTGRES__POOL_SIZE`, `MAX_OVERFLOW`, `POOL_TIMEOUT` and `CONNECT_TIMEOUT`; production requires it. Redis is enabled by `APP_REDIS__DSN` (pool, timeouts and `CACHE_TTL` under `APP_REDIS__`); background jobs by any `APP_JOBS__` variable (`TRANSPORT`, `RABBITMQ_URL`, `TTL`, `QUEUE_NAME`) and require Redis. Events are enabled by any `APP_EVENTS__` variable (`TRANSPORT`, `KAFKA_BOOTSTRAP_SERVERS`, `RABBITMQ_URL`, `DESTINATION`, `CONSUMER_GROUP_PREFIX`, `PUBLISH_ATTEMPTS`, `DELIVERY_ATTEMPTS`) and require PostgreSQL; the todo history by `APP_MONGODB__DSN` (`DATABASE`, `MAX_POOL_SIZE`, `SERVER_SELECTION_TIMEOUT`), which requires events. Secrets are `SecretStr` values; see [Credentials](#credentials). CORS defaults to no browser origins and trusted hosts default to localhost; add your external hostname to `APP_ALLOWED_HOSTS`. OpenAPI docs are disabled when `APP_ENVIRONMENT=production` unless `APP_DOCS_ENABLED=true`. See [.env.example](.env.example) and the generated configuration page in the documentation site.
 
 ## Credentials
 
@@ -171,24 +189,45 @@ The AMQP URL, `amqp://USER:PASSWORD@HOST:5672/VHOST`, needed only when `APP_JOBS
 3. Install the extras (`uv sync --extra redis --extra rabbitmq`); job state still lives in Redis.
 4. Start the worker and check that `/ready` reports `jobs` as `ok`.
 
+### `APP_EVENTS__RABBITMQ_URL`
+
+The AMQP URL of the event broker, `amqp://USER:PASSWORD@HOST:5672/VHOST`, needed only when `APP_EVENTS__TRANSPORT=rabbitmq`. It is separate from `APP_JOBS__RABBITMQ_URL`, so events and jobs may use different brokers or users.
+
+1. Create a RabbitMQ user and virtual host for events (`rabbitmqctl add_user app-events '...'`, `rabbitmqctl add_vhost events`, `rabbitmqctl set_permissions -p events app-events ".*" ".*" ".*"`); generate the password with `openssl rand -base64 24` and URL-encode special characters.
+2. Put the URL in the untracked `.env` or your secret store as `APP_EVENTS__RABBITMQ_URL=...` for the relay and the consumers (the API does not connect to the broker).
+3. Install the extras (`uv sync --extra postgres --extra rabbitmq`).
+4. Start the relay and check its healthcheck (`/tmp/app-worker-ready` exists) and `app_dependency_available{dependency="events"} 1` on its metrics port. The `rabbitmq` Compose profile uses `amqp://app:app@localhost:5672/`; never reuse that password elsewhere.
+
+### `APP_MONGODB__DSN`
+
+The MongoDB connection string of the todo history, `mongodb://USER:PASSWORD@HOST:27017/?authSource=admin` (or `mongodb+srv://...`). It may contain the password.
+
+1. Create a user with `readWrite` on the history database (`db.createUser({user: "app", pwd: "...", roles: [{role: "readWrite", db: "app"}]})`); generate the password with `openssl rand -base64 24` and URL-encode special characters.
+2. Put the string in the untracked `.env` or your secret store as `APP_MONGODB__DSN=...` for the API and the `history` consumer; `APP_MONGODB__DATABASE` names the database (default `app`).
+3. Install the extra (`uv sync --extra mongodb`); events must be configured too.
+4. Check `/ready`: it reports `mongodb` as `ok`. The `mongodb` Compose profile uses `mongodb://localhost:27017` without a password; never expose it beyond localhost.
+
 ## Project Structure
 
 ```text
 src/app/domain/                 entities, rules, domain events and domain errors
 src/app/application/            use cases, ports (Protocol interfaces) and application errors
 src/app/adapters/inbound/http/  routers, wire schemas, problem details, middleware, auth, pagination
-src/app/adapters/outbound/      port implementations (memory/: todo unit of work, null cache, inline jobs; sql/: PostgreSQL; redis/: cache and job state; taskiq.py: broker and job submission)
-src/app/bootstrap/              dishka providers, readiness checks, FastAPI factory
+src/app/adapters/inbound/events/ event consumer loop (retry, quarantine, ack/release) and the todo history handler
+src/app/adapters/messaging/     Transport port with Kafka and RabbitMQ (FastStream) transports
+src/app/adapters/wire/          published event contracts (TodoEventData, schema_version 1)
+src/app/adapters/outbound/      port implementations (memory/: todo unit of work, null cache, inline jobs; sql/: PostgreSQL; redis/: cache and job state; mongo/: todo history; taskiq.py: broker and job submission)
+src/app/bootstrap/              dishka providers, readiness checks, FastAPI factory, Taskiq and event workers
 src/app/config/                 Pydantic Settings with environment overrides and code defaults
 src/app/core/                   logs, metrics, tracing
 compose.yml                     production VPS service
-compose.dev.yml                 development override with hot reload and the postgres and redis profiles; `jobs` worker service in both files (profile `jobs`)
+compose.dev.yml                 development override with hot reload and the postgres, redis, mongodb, kafka and rabbitmq profiles; worker services `jobs`, `relay` (profile `events`) and `history` in both files
 migrations/, alembic.ini        Alembic environment and revisions (0001_platform, 0002_todos)
 ```
 
 ## CI/CD
 
-`.github/workflows/ci.yml` runs on every push and pull request. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a PostgreSQL and Redis integration job (migrations, `alembic check`, live tests), package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
+`.github/workflows/ci.yml` runs on every push and pull request. The `test` job runs on Ubuntu only because the service targets Linux. Jobs cover formatting, lint, import-linter contracts, strict MyPy, tests with a 95% coverage gate, tests against the lowest allowed direct dependencies, a PostgreSQL, Redis, MongoDB, Kafka and RabbitMQ integration job (migrations, `alembic check`, live tests), package, docs, and container builds with a container smoke test, a dependency audit, and an image vulnerability scan (CRITICAL/HIGH with an available fix).
 
 `.github/workflows/release.yml` runs on version tags (`v*`) or via `workflow_dispatch`. It runs CI first and checks that the tag matches the project version. Tags then publish an amd64/arm64 image to GHCR and the ProperDocs site to GitHub Pages; manual runs only build and scan the image. Set Pages Source to **GitHub Actions** and allow `v*` tags in the `github-pages` environment.
 
@@ -201,7 +240,7 @@ cp .env.example .env
 docker compose -f compose.yml -f compose.dev.yml up --build
 ```
 
-With the `postgres` and `redis` profiles Compose also starts a development PostgreSQL and Redis; the `jobs` profile starts the Taskiq worker (needs `APP_REDIS__DSN` and `APP_JOBS__*` in `.env` and the `redis` extra in the image). For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Remove `APP_AUTH__DISABLED` from the production `.env`. Set the repository variable `UV_SYNC_EXTRAS` (for example `--extra postgres --extra redis`; `postgres` is required in production) before tagging, and run `docker compose --profile migrate run --rm migrate` to apply migrations. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
+With the `postgres` and `redis` profiles Compose also starts a development PostgreSQL and Redis; the `jobs` profile starts the Taskiq worker (needs `APP_REDIS__DSN` and `APP_JOBS__*` in `.env` and the `redis` extra in the image). The `mongodb`, `kafka` and `rabbitmq` profiles start the event backends, and the `events` and `history` profiles the relay and the history consumer (need `APP_EVENTS__*`, `APP_MONGODB__DSN` for `history`, and the `postgres`, `kafka` or `rabbitmq` and `mongodb` extras in the image; inside the Compose network use `kafka:19092`, `rabbitmq` and `mongodb` as hosts). For a VPS, set `IMAGE_REF=ghcr.io/OWNER/REPO:0.1.0` and the production settings in `.env`, then run `docker compose pull && docker compose up -d`. Remove `APP_AUTH__DISABLED` from the production `.env`. Set the repository variable `UV_SYNC_EXTRAS` (for example `--extra postgres --extra redis`; `postgres` is required in production) before tagging, and run `docker compose --profile migrate run --rm migrate` to apply migrations. The service binds to `127.0.0.1:8000` on the host. Put your reverse proxy in front of that address and **block `/metrics`** from public access. See the [deployment guide](docs/deployment.md).
 
 ## Using This Template
 
@@ -218,6 +257,7 @@ The `todos` feature is meant to be copied, then deleted. When your first real fe
 
 - `src/app/domain/todos/`, `src/app/application/todos/`, `src/app/adapters/inbound/http/todos/`, and `src/app/adapters/outbound/memory/todos.py`
 - `src/app/adapters/outbound/sql/todos.py`, `migrations/versions/0002_todos.py` (add a revision that drops the table), `src/app/bootstrap/postgres.py` todo parts, and the todo parts of `tests/integration/`
+- `src/app/adapters/wire/todos.py`, `src/app/adapters/inbound/events/todos.py`, `src/app/adapters/outbound/mongo/todos_history.py`, `src/app/adapters/inbound/http/todos/history.py`, `src/app/bootstrap/mongodb.py` todo parts and the `history` entry of `CONSUMERS` in `src/app/bootstrap/workers.py`
 - the summary job parts of `src/app/bootstrap/taskiq.py`, `src/app/bootstrap/jobs.py` and the todo cache in `src/app/bootstrap/redis.py`
 - `MemoryTodosProvider` and `TodosProvider` in `src/app/bootstrap/ioc.py` and the todo `include_router` lines in `src/app/bootstrap/http.py`
 - the todo layer contracts in `pyproject.toml` and `todos` in `FEATURES` in `tests/test_architecture.py`

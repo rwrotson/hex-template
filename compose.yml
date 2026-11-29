@@ -51,3 +51,26 @@ services:
       timeout: 3s
       retries: 3
       start_period: 15s
+
+  # Event workers (python -m app.bootstrap.workers ROLE): one process each, metrics on 9100 and a
+  # readiness file in the /tmp tmpfs while their dependencies answer.
+  relay:
+    <<: *app
+    profiles: [events]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    command: ["python", "-m", "app.bootstrap.workers", "relay"]
+    healthcheck: &worker-health
+      test: ["CMD", "test", "-f", "/tmp/app-worker-ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+
+  history:
+    <<: *app
+    profiles: [history]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    command: ["python", "-m", "app.bootstrap.workers", "history"]
+    healthcheck: *worker-health

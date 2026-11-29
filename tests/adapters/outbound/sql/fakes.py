@@ -1,4 +1,5 @@
-from collections.abc import Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
+from contextlib import asynccontextmanager
 
 from sqlalchemy import ClauseElement
 
@@ -12,6 +13,16 @@ class FakeResult:
     def scalar_one_or_none(self) -> object | None:
         """Return the first value, if any."""
         return self._rows[0] if self._rows else None
+
+    def scalar_one(self) -> object:
+        """Return the only value."""
+        (value,) = self._rows
+        return value
+
+    def one(self) -> object:
+        """Return the only row."""
+        (row,) = self._rows
+        return row
 
     def __iter__(self) -> Iterator[object]:
         """Iterate the scripted rows."""
@@ -69,3 +80,30 @@ class FakeSession:
         """Record a statement and return the next scripted rows."""
         self.statements.append(statement)
         return list(self._next())
+
+
+class FakeSessions:
+    """`async_sessionmaker` double whose sessions are one recording `FakeSession`."""
+
+    def __init__(self, session: FakeSession, error: Exception | None = None) -> None:
+        self.session = session
+        self._error = error
+
+    @asynccontextmanager
+    async def __call__(self) -> AsyncIterator[FakeSession]:
+        """Open a session, or fail like an unreachable database."""
+        if self._error is not None:
+            raise self._error
+        yield self.session
+
+    @asynccontextmanager
+    async def begin(self) -> AsyncIterator[FakeSession]:
+        """Open a session in a transaction that commits unless the block fails."""
+        async with self() as session:
+            await session.begin()
+            try:
+                yield session
+            except BaseException:
+                await session.rollback()
+                raise
+            await session.commit()

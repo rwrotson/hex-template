@@ -55,13 +55,27 @@ uv run taskiq worker app.bootstrap.jobs:broker --workers 1                 # in 
 
 Post `{"id": "<uuid>"}` to `/api/v1/todo-summaries` and poll `GET /api/v1/todo-summaries/<uuid>` until it is `succeeded`. The Redis part of `poe test-live` is skipped when `APP_REDIS__DSN` is unset; stop the container with `docker compose -f compose.yml -f compose.dev.yml --profile redis down`.
 
+## Events and the todo history
+
+```bash
+docker compose -f compose.yml -f compose.dev.yml --profile postgres --profile kafka --profile mongodb up -d postgres kafka mongodb
+export APP_POSTGRES__DSN=postgresql+psycopg://app:app@localhost:5432/app
+export APP_EVENTS__TRANSPORT=kafka APP_MONGODB__DSN=mongodb://localhost:27017
+uv run poe migrate
+uv run poe serve                                                           # /ready lists postgres and mongodb
+uv run python -m app.bootstrap.workers relay                               # second terminal
+uv run python -m app.bootstrap.workers history --metrics-port 9101         # third terminal
+```
+
+Create and complete a todo, then `GET /api/v1/todos/<uuid>/history` returns both events, newest first. For RabbitMQ use the `rabbitmq` profile with `APP_EVENTS__TRANSPORT=rabbitmq` and `APP_EVENTS__RABBITMQ_URL=amqp://app:app@localhost:5672/`. The [operations runbook](operations.md) covers failed events and recovery.
+
 ## Quality checks
 
 ```bash
 uv run poe check         # fmt-check, lint, lint-imports, typecheck, test
 uv run poe quick         # lint, lint-imports, typecheck
 uv run poe test-fast     # tests without coverage
-uv run poe test-live     # PostgreSQL and Redis integration tests (needs APP_POSTGRES__DSN; Redis tests need APP_REDIS__DSN)
+uv run poe test-live     # integration tests (needs APP_POSTGRES__DSN; Redis, MongoDB, Kafka and RabbitMQ tests run when their variables are set)
 uv run --all-extras --group docs properdocs build --strict
 uv run pre-commit install
 ```

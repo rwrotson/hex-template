@@ -83,6 +83,64 @@ class JobsSettings(BaseModel):
         return self
 
 
+class EventsSettings(BaseModel):
+    """Transactional outbox, relay and event consumers; the relay publishes to one destination."""
+
+    transport: Literal["kafka", "rabbitmq"] = Field(
+        default="kafka",
+        description="Event broker: Kafka (extra kafka) or RabbitMQ (extra rabbitmq)",
+    )
+    kafka_bootstrap_servers: str = Field(
+        default="localhost:9092",
+        min_length=1,
+        description="Comma-separated Kafka host:port list for the kafka transport",
+    )
+    rabbitmq_url: SecretStr | None = Field(
+        default=None,
+        description="AMQP URL, amqp://user:pass@host:5672/; required for the rabbitmq transport",
+    )
+    destination: str = Field(
+        default="app.todo-events",
+        min_length=1,
+        description="Kafka topic or durable RabbitMQ queue that carries the events",
+    )
+    consumer_group_prefix: str = Field(
+        default="app",
+        min_length=1,
+        description="Prefix of Kafka consumer group IDs; each consumer appends its name",
+    )
+    publish_attempts: int = Field(
+        default=10,
+        ge=1,
+        description="Relay attempts per outbox event before it is marked failed",
+    )
+    delivery_attempts: int = Field(
+        default=5,
+        ge=1,
+        description="Handler attempts per consumed event while a dependency is unavailable",
+    )
+
+    @model_validator(mode="after")
+    def check_transport(self) -> Self:
+        """Require the AMQP URL for RabbitMQ."""
+        if self.transport == "rabbitmq" and self.rabbitmq_url is None:
+            raise ValueError("APP_EVENTS__RABBITMQ_URL is required for the rabbitmq transport")
+        return self
+
+
+class MongoDBSettings(BaseModel):
+    """PyMongo async client for the todo history projection; it connects on first use."""
+
+    dsn: SecretStr = Field(description="MongoDB connection string, mongodb://user:pass@host:27017")
+    database: str = Field(default="app", min_length=1, description="Database of the projection")
+    max_pool_size: int = Field(default=100, ge=1, description="Maximum connections per server")
+    server_selection_timeout: float = Field(
+        default=5.0,
+        gt=0,
+        description="Seconds to find an available server",
+    )
+
+
 class Settings(BaseSettings):
     """Load application and optional component settings from the environment."""
 
@@ -153,12 +211,34 @@ class Settings(BaseSettings):
         default=None,
         description="Taskiq background jobs (requires redis); summaries run inline when unset",
     )
+    events: EventsSettings | None = Field(
+        default=None,
+        description="Outbox events and their broker (requires postgres); no events when unset",
+    )
+    mongodb: MongoDBSettings | None = Field(
+        default=None,
+        description="MongoDB todo history fed by events (requires events); no history when unset",
+    )
 
     @model_validator(mode="after")
     def check_jobs(self) -> Self:
         """Require Redis for jobs, which keep their state there."""
         if self.jobs is not None and self.redis is None:
             raise ValueError("APP_REDIS__DSN is required when APP_JOBS__* is configured")
+        return self
+
+    @model_validator(mode="after")
+    def check_events(self) -> Self:
+        """Require PostgreSQL for events, which are staged in its outbox."""
+        if self.events is not None and self.postgres is None:
+            raise ValueError("APP_POSTGRES__DSN is required when APP_EVENTS__* is configured")
+        return self
+
+    @model_validator(mode="after")
+    def check_history(self) -> Self:
+        """Require events for MongoDB, whose history only events feed."""
+        if self.mongodb is not None and self.events is None:
+            raise ValueError("APP_EVENTS__* is required when APP_MONGODB__DSN is configured")
         return self
 
     @model_validator(mode="after")

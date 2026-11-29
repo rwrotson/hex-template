@@ -5,9 +5,10 @@ The example feature; it shows every layer and is meant to be replaced.
 | Layer | Module |
 | --- | --- |
 | Domain | `src/app/domain/todos/model.py`: `Todo` (`create`, `complete`, `matches`), `TodoStatus`, `TodoEvent` |
-| Application | `src/app/application/todos/ports.py` (`TodoRepository`, `TodoUnitOfWork`, `TodoCache`, `TodoSummaryJobs`), `use_cases.py` (`CreateTodo`, `CompleteTodo`, `GetTodo`, `ListTodos`, `BuildSummary`, `RequestSummary`, `GetSummary`, feature errors) |
+| Application | `src/app/application/todos/ports.py` (`TodoRepository`, `TodoUnitOfWork`, `TodoCache`, `TodoSummaryJobs`, `TodoHistory`), `use_cases.py` (`CreateTodo`, `CompleteTodo`, `GetTodo`, `ListTodos`, `GetHistory`, `RecordHistory`, `BuildSummary`, `RequestSummary`, `GetSummary`, feature errors) |
 | Outbound | `src/app/adapters/outbound/memory/todos.py`, `src/app/adapters/outbound/sql/todos.py` (`TodoRow`, `SQLTodoRepository`, `SQLTodoUnitOfWork`; migration `0002_todos`); cache and jobs use the generic `NullCache` and `InlineJobs`, or `JsonCache` and `RedisJobs` in `adapters/outbound/redis/` with Taskiq (see the [jobs guide](jobs.md)) |
-| Inbound | `src/app/adapters/inbound/http/todos/rest.py` (`/api/v1/todos`), `summaries.py` (`/api/v1/todo-summaries`) |
+| Inbound | `src/app/adapters/inbound/http/todos/rest.py` (`/api/v1/todos`), `summaries.py` (`/api/v1/todo-summaries`), `history.py` (`/api/v1/todos/{id}/history`, only with MongoDB and events); `src/app/adapters/inbound/events/todos.py` (history handler) |
+| Wire and history | `src/app/adapters/wire/todos.py` (`TodoEventData`), `src/app/adapters/outbound/mongo/todos_history.py` (`MongoTodoHistory`); see the [events guide](events.md) |
 | Bootstrap | `MemoryTodosProvider`, `TodosProvider` in `src/app/bootstrap/ioc.py`, `PostgresProvider` in `src/app/bootstrap/postgres.py`, `RedisProvider` in `redis.py`, `JobsProvider` in `taskiq.py`; routers in `src/app/bootstrap/http.py` |
 
 - Creation is idempotent by the client-chosen UUID: same content returns the stored todo (200), other content raises `TodoIdConflictError` (409).

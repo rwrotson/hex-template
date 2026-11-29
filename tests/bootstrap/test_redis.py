@@ -16,8 +16,7 @@ from app.bootstrap.redis import redis_settings
 from app.config import AuthSettings, PostgresSettings, RedisSettings, Settings
 from app.domain.todos.model import Todo
 from tests.adapters.outbound.redis.fakes import FakeRedis
-from tests.bootstrap.fakes import with_redis
-from tests.bootstrap.test_postgres import FakeEngine, with_engine
+from tests.bootstrap.fakes import FakeEngine, with_engine, with_redis
 
 REDIS_DSN = "redis://127.0.0.1:1/0"
 

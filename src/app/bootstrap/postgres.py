@@ -14,9 +14,6 @@ from app.application.todos.ports import TodoUnitOfWork
 from app.bootstrap.readiness import DependencyCheck
 from app.config import PostgresSettings, Settings
 
-# Outbox rows are staged only when an events component is configured; none exists yet.
-STAGE_EVENTS = False
-
 
 def postgres_settings(settings: Settings) -> PostgresSettings:
     """Return the postgres section, which this provider is only installed with."""
@@ -57,9 +54,9 @@ class PostgresProvider(Provider):
             yield session
 
     @provide(scope=Scope.REQUEST)
-    def todo_unit_of_work(self, session: AsyncSession) -> TodoUnitOfWork:
-        """Run todo use cases in a SQL transaction."""
-        return SQLTodoUnitOfWork(session, stage_events=STAGE_EVENTS)
+    def todo_unit_of_work(self, session: AsyncSession, settings: Settings) -> TodoUnitOfWork:
+        """Run todo use cases in a SQL transaction; stage events only for a configured relay."""
+        return SQLTodoUnitOfWork(session, stage_events=settings.events is not None)
 
     @provide(scope=Scope.APP)
     def postgres_check(self, engine: AsyncEngine) -> DependencyCheck:

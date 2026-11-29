@@ -20,6 +20,7 @@ nav:
   - Architecture: architecture.md
   - Components: components.md
   - Observability: observability.md
+  - Operations: operations.md
   - Deployment: deployment.md
   - Notes: notes.md
   - Configuration: configuration.md

@@ -16,8 +16,15 @@ def graph() -> grimp.ImportGraph:
 
 
 def is_feature(module: str) -> bool:
-    """A module belongs to a feature when a package or module in its path is named after it."""
-    return not FEATURES.isdisjoint(module.split("."))
+    """A module belongs to a feature when a package or module in its path is named after it.
+
+    A name such as `todos_history` (the feature name and an underscore suffix) counts as well.
+    """
+    return any(
+        part == feature or part.startswith(f"{feature}_")
+        for part in module.split(".")
+        for feature in FEATURES
+    )
 
 
 def is_composition(module: str) -> bool:

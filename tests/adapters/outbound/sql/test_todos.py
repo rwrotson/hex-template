@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.adapters.outbound.sql.outbox import OutboxRow
 from app.adapters.outbound.sql.todos import SQLTodoRepository, SQLTodoUnitOfWork, TodoRow
+from app.adapters.wire.todos import TodoEventData
 from app.domain.todos.model import Todo, TodoEvent, TodoStatus
 from tests.adapters.outbound.sql.fakes import FakeSession
 
@@ -106,8 +107,10 @@ async def test_add_event_stages_the_wire_payload_in_the_outbox() -> None:
         "event_id": str(event.event_id),
         "todo_id": str(TODO.id),
         "version": 1,
-        "occurred_at": NOW.isoformat(),
+        "occurred_at": "2026-01-01T00:00:00Z",
         "type": "todo.created",
         "status": "open",
+        "schema_version": 1,
     }
+    assert TodoEventData.model_validate(row.payload).to_domain() == event
     assert uow.todos is uow.todos

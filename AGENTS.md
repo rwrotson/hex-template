@@ -49,9 +49,11 @@ If the default uv cache is not writable (for example, in an agent sandbox) and d
 ## Layers
 
 ```
-bootstrap    src/app/bootstrap/          composition root: dishka providers, readiness checks, FastAPI factory
-adapters     src/app/adapters/inbound/   driving adapters (http/: routers, wire schemas, problem details, auth)
-             src/app/adapters/outbound/  driven adapters implementing ports (memory/, sql/)
+bootstrap    src/app/bootstrap/          composition root: dishka providers, readiness, FastAPI factory, workers
+adapters     src/app/adapters/inbound/   driving adapters (http/: routers, problem details, auth; events/: consumers)
+             src/app/adapters/outbound/  driven adapters implementing ports (memory/, sql/, redis/, mongo/)
+             src/app/adapters/messaging/ broker Transport port and Kafka/RabbitMQ transports
+             src/app/adapters/wire/      published event contracts
 application  src/app/application/        use cases, ports (Protocol interfaces), application errors
 domain       src/app/domain/             entities, rules, domain events, domain errors
 config       src/app/config/             Pydantic Settings and environment loading
@@ -88,6 +90,7 @@ Dependencies point inward: inbound adapters → application → domain ← outbo
 | Working on the `todos` feature in any layer | [Todos feature guide](docs/agents/features/todos.md) |
 | Working in `src/app/config/`, settings, `.env.example` | [Config guide](docs/agents/src/app/config.md) |
 | Working in `src/app/core/` (logging, metrics, tracing) | [Core guide](docs/agents/src/app/core.md) |
+| Outbox, relay, consumers, brokers, MongoDB history, `bootstrap/workers.py` | [Events feature guide](docs/agents/features/events.md) |
 | Working in `tests/` | [Test guide](docs/agents/tests.md) |
 | Working in `docs/`, `properdocs.yml`, or public docstrings | [Docs guide](docs/agents/docs.md) |
 | Redis cache, Taskiq jobs, the worker, `app_jobs_total` | [Jobs guide](docs/agents/features/jobs.md) |

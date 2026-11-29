@@ -15,9 +15,10 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from app.adapters.inbound.http.errors import register_error_handlers
 from app.adapters.inbound.http.health import router as health_router
 from app.adapters.inbound.http.middleware import RequestMiddleware
+from app.adapters.inbound.http.todos.history import router as todo_history_router
 from app.adapters.inbound.http.todos.rest import router as todos_router
 from app.adapters.inbound.http.todos.summaries import router as todo_summaries_router
-from app.bootstrap.ioc import make_container
+from app.bootstrap.ioc import history_enabled, make_container
 from app.config import Settings, load_settings
 from app.core.logging import configure_logging
 from app.core.telemetry import configure_tracing
@@ -80,6 +81,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health_router)
     application.include_router(todos_router)
     application.include_router(todo_summaries_router)
+    if history_enabled(config):
+        application.include_router(todo_history_router)
 
     tracer_provider = configure_tracing(config.otlp_endpoint, config.name)
     if tracer_provider is not None:

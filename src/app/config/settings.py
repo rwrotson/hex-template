@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from typing import Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,6 +13,30 @@ class AuthSettings(BaseModel):
         default=False,
         description="Grant each request a local principal with all scopes; forbidden in production",
     )
+
+
+class PostgresSettings(BaseModel):
+    """PostgreSQL through SQLAlchemy's async engine; the connection opens on first use."""
+
+    dsn: SecretStr = Field(
+        description="SQLAlchemy URL with the psycopg driver, postgresql+psycopg://user:pass@host/db",
+    )
+    pool_size: int = Field(default=5, ge=1, description="Persistent connections in the pool")
+    max_overflow: int = Field(default=10, ge=0, description="Extra connections above pool_size")
+    pool_timeout: float = Field(
+        default=10.0,
+        gt=0,
+        description="Seconds to wait for a pooled connection",
+    )
+    connect_timeout: int = Field(default=5, gt=0, description="Seconds to establish a connection")
+
+    @field_validator("dsn")
+    @classmethod
+    def check_driver(cls, dsn: SecretStr) -> SecretStr:
+        """Require the psycopg driver, which is the one the postgres extra installs."""
+        if not dsn.get_secret_value().startswith("postgresql+psycopg://"):
+            raise ValueError("the DSN must start with postgresql+psycopg://")
+        return dsn
 
 
 class Settings(BaseSettings):
@@ -73,12 +97,20 @@ class Settings(BaseSettings):
         description="Seconds to reuse the last readiness result",
     )
     auth: AuthSettings = Field(default_factory=AuthSettings, description="Authentication")
+    postgres: PostgresSettings | None = Field(
+        default=None,
+        description="PostgreSQL storage; todos stay in process memory when unset",
+    )
 
     @model_validator(mode="after")
     def check_production(self) -> Self:
-        """Reject development-only switches in production."""
-        if self.environment == "production" and self.auth.disabled:
+        """Reject development-only switches and missing durable storage in production."""
+        if self.environment != "production":
+            return self
+        if self.auth.disabled:
             raise ValueError("APP_AUTH__DISABLED is not allowed in production")
+        if self.postgres is None:
+            raise ValueError("APP_POSTGRES__DSN is required in production")
         return self
 
     @property

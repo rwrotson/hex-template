@@ -29,7 +29,20 @@ curl -X POST http://127.0.0.1:8000/api/v1/todo-summaries -H 'Content-Type: appli
 curl http://127.0.0.1:8000/api/v1/todo-summaries/$JOB
 ```
 
-The client chooses the todo ID, so repeating the create request returns the stored todo with 200 instead of creating a duplicate; the same ID with a different title returns 409. Completing requires the version the client last saw. Todos live in process memory and are lost on restart; see [Components](components.md).
+The client chooses the todo ID, so repeating the create request returns the stored todo with 200 instead of creating a duplicate; the same ID with a different title returns 409. Completing requires the version the client last saw. Without `APP_POSTGRES__DSN` todos live in process memory and are lost on restart; see [Components](components.md).
+
+## PostgreSQL
+
+```bash
+docker compose -f compose.yml -f compose.dev.yml --profile postgres up -d postgres
+export APP_POSTGRES__DSN=postgresql+psycopg://app:app@localhost:5432/app   # or set it in .env
+uv run poe migrate
+uv run alembic check
+uv run poe serve        # /ready now lists postgres
+uv run poe test-live    # tests/integration against that database; truncates todos and outbox
+```
+
+`poe test-live` fails with a usage error when `APP_POSTGRES__DSN` is unset. Use a throwaway database for it, and stop the container with `docker compose -f compose.yml -f compose.dev.yml --profile postgres down`.
 
 ## Quality checks
 
@@ -37,6 +50,7 @@ The client chooses the todo ID, so repeating the create request returns the stor
 uv run poe check         # fmt-check, lint, lint-imports, typecheck, test
 uv run poe quick         # lint, lint-imports, typecheck
 uv run poe test-fast     # tests without coverage
+uv run poe test-live     # PostgreSQL integration tests (needs APP_POSTGRES__DSN)
 uv run --all-extras --group docs properdocs build --strict
 uv run pre-commit install
 ```
@@ -45,4 +59,4 @@ Tests run in parallel (pytest-xdist) and in random order (pytest-randomly prints
 
 ## Add a feature
 
-Start from the domain: entities and rules in `src/app/domain/<feature>/`. Put ports and use cases in `src/app/application/<feature>/`, an in-memory adapter in `src/app/adapters/outbound/memory/`, and a router package in `src/app/adapters/inbound/http/<feature>/` that uses `DishkaRoute` and `FromDishka`. Register providers in `src/app/bootstrap/ioc.py` and the router in `src/app/bootstrap/http.py`. Raise domain or application errors for expected failures; the error handlers render them as problem responses. See the [architecture guide](architecture.md) for the import rules and request flow.
+Start from the domain: entities and rules in `src/app/domain/<feature>/`. Put ports and use cases in `src/app/application/<feature>/`, an in-memory adapter in `src/app/adapters/outbound/memory/` (plus an SQL adapter in `sql/` and an Alembic revision if it needs storage), and a router package in `src/app/adapters/inbound/http/<feature>/` that uses `DishkaRoute` and `FromDishka`. Register providers in `src/app/bootstrap/ioc.py` and the router in `src/app/bootstrap/http.py`. Raise domain or application errors for expected failures; the error handlers render them as problem responses. See the [architecture guide](architecture.md) for the import rules and request flow.

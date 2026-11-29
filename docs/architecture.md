@@ -1,6 +1,6 @@
 # Architecture and layer boundaries
 
-The service follows ports and adapters (hexagonal architecture). Business rules live in the domain and application layers, which import only the standard library. Adapters connect them to HTTP and to storage; `app.bootstrap` composes everything with [dishka](https://dishka.readthedocs.io/). The example feature, `todos`, runs entirely on in-memory adapters, so the default application starts without credentials or external services.
+The service follows ports and adapters (hexagonal architecture). Business rules live in the domain and application layers, which import only the standard library. Adapters connect them to HTTP and to storage; `app.bootstrap` composes everything with [dishka](https://dishka.readthedocs.io/). The example feature, `todos`, runs on in-memory adapters by default, so the application starts without credentials or external services; setting `APP_POSTGRES__DSN` switches it to PostgreSQL.
 
 ## Layers
 
@@ -9,7 +9,7 @@ The service follows ports and adapters (hexagonal architecture). Business rules 
 | Domain | `app/domain/` | Entities, value rules and domain events (`Todo`, `TodoEvent`); `DomainError` kinds | Standard library |
 | Application | `app/application/` | Use cases, ports (`Protocol` interfaces such as `UnitOfWork`, `Jobs`, `TodoUnitOfWork`), `ApplicationError` kinds | Domain, standard library |
 | Inbound adapters | `app/adapters/inbound/` | Drive use cases: the HTTP adapter (`http/`) with wire schemas, problem details, middleware, auth, pagination and routers | Application, domain, `config`, `core` |
-| Outbound adapters | `app/adapters/outbound/` | Implement ports: `memory/` (todo unit of work, null cache, inline jobs) | Application, domain, `config`, `core` |
+| Outbound adapters | `app/adapters/outbound/` | Implement ports: `memory/` (todo unit of work, null cache, inline jobs) and `sql/` (PostgreSQL, extra `postgres`) | Application, domain, `config`, `core` |
 | Bootstrap | `app/bootstrap/` | Composition root: dishka providers (`ioc.py`), readiness checks (`readiness.py`), the FastAPI factory (`http.py`) | Everything |
 | Configuration | `app/config/` | Typed Pydantic Settings and environment loading | Nothing from the application |
 | Operational support | `app/core/` | Logging, Prometheus metrics, OpenTelemetry tracing | Nothing from the application; no FastAPI, Starlette or dishka |
@@ -40,6 +40,7 @@ Import-linter checks the layer rules with `uv run poe lint-imports`; contracts a
 | --- | --- | --- |
 | `PlatformProvider` | app | `Settings` (from context), `Authenticator`, `ReadinessProbe` |
 | `MemoryTodosProvider` | app / request | `MemoryTodoStore`, `TodoUnitOfWork`, `TodoCache`, `TodoSummaryJobs` |
+| `PostgresProvider` | app / request | Only when `settings.postgres` is set (lazy import): engine, sessionmaker, session, `TodoUnitOfWork` (replacing the memory one), `postgres` readiness check |
 | `TodosProvider` | request | Todo use cases |
 
 Extra providers passed to `make_container(settings, *extra)` override earlier ones; tests use this to replace a component.
@@ -49,7 +50,7 @@ Extra providers passed to `make_container(settings, *extra)` override earlier on
 1. `RequestMiddleware` (`app/adapters/inbound/http/middleware.py`) binds the request ID, and `ContainerMiddleware` opens the request scope.
 2. A router in `app/adapters/inbound/http/todos/` validates the body with a Pydantic wire schema, authenticates through `CurrentPrincipal`, checks a scope with `principal.require(...)`, and calls a use case resolved with `FromDishka`.
 3. The use case (`app/application/todos/use_cases.py`) applies domain rules (`Todo.create`, `Todo.complete`) and uses ports. It does not know which adapter implements them.
-4. The adapter (`app/adapters/outbound/memory/todos.py`) stages changes until the use case commits.
+4. The adapter (`app/adapters/outbound/memory/todos.py` or `sql/todos.py`) stages changes until the use case commits.
 5. The router maps the domain result to a response schema. Expected failures propagate as exceptions and are rendered as problem details.
 
 ## Errors
@@ -79,17 +80,19 @@ Routes depend on `CurrentPrincipal`, which asks the `Authenticator` for a `Princ
 - `CompleteTodo` takes the `expected_version` the client saw. A different current version raises `TodoVersionConflictError` (409); `replace()` checks the version again when it stages the change, so a concurrent update cannot be overwritten. After the commit, the cache entry is invalidated.
 - `ListTodos` fetches `limit + 1` items so `paginate()` can report `has_more` without a count query.
 - Events (`TodoEvent`) are staged in the same unit of work as the change they describe. The in-memory unit of work keeps them in `MemoryTodoStore.events`.
+- `SQLUnitOfWork` (`app/adapters/outbound/sql/unit_of_work.py`) begins a database transaction on entry, rolls it back on exit unless the use case committed, and writes outbox rows through `stage()` with the current trace context. Rows are staged only when an events component is configured, so a deployment without a relay does not grow the outbox; no such component exists yet, so `PostgresProvider` passes `stage_events=False`. The `outbox` and `event_quarantine` tables are still created by the platform migration.
+- `SQLTodoRepository.insert()` uses `INSERT ... ON CONFLICT DO NOTHING RETURNING id` and `replace()` an `UPDATE ... WHERE version = :expected RETURNING id`, so idempotency and optimistic concurrency hold under concurrent requests. Statements run in the unit of work's transaction, so `get()` and `page()` see its own changes.
 - Summary jobs are addressed by a client-chosen UUID and owned by the principal's subject. `InlineJobs` runs the job when it is requested, each run in its own request scope; jobs of another owner are reported as missing.
 
 ## Readiness
 
-`/live` never checks dependencies. `/ready` and `/metrics` call `Readiness.status()` (`app/bootstrap/readiness.py`), which runs every named `DependencyCheck` concurrently with `APP_READINESS_TIMEOUT`, reuses the result for `APP_READINESS_CACHE_TTL` seconds, and sets the `app_dependency_available` gauge. The in-memory defaults have no checks, so `/ready` returns `{"status": "ok", "dependencies": {}}`. A dependency outage affects `/ready`, never `/live` or process startup.
+`/live` never checks dependencies. `/ready` and `/metrics` call `Readiness.status()` (`app/bootstrap/readiness.py`), which runs every named `DependencyCheck` concurrently with `APP_READINESS_TIMEOUT`, reuses the result for `APP_READINESS_CACHE_TTL` seconds, and sets the `app_dependency_available` gauge. The in-memory defaults have no checks, so `/ready` returns `{"status": "ok", "dependencies": {}}`; with PostgreSQL configured the `postgres` check runs `SELECT 1 FROM alembic_version`, so an unmigrated database is reported unavailable (503). A dependency outage affects `/ready`, never `/live` or process startup.
 
 ## Adding a feature
 
 - Domain: entities and rules in `app/domain/<feature>/`, raising `InvalidInputError` or `InvalidStateError`.
 - Application: ports in `app/application/<feature>/ports.py` and use cases in `use_cases.py`. Express ports in domain terms, without driver types.
-- Adapters: an in-memory implementation in `app/adapters/outbound/memory/<feature>.py`, a router package in `app/adapters/inbound/http/<feature>/`.
+- Adapters: an in-memory implementation in `app/adapters/outbound/memory/<feature>.py` (and an SQL one in `sql/<feature>.py` with a migration), a router package in `app/adapters/inbound/http/<feature>/`.
 - Bootstrap: providers in `app/bootstrap/ioc.py` and `include_router` in `app/bootstrap/http.py`.
 - Add the feature name to `FEATURES` in `tests/test_architecture.py`, the new modules to the import-linter layer contracts, and a contract test for each port with more than one adapter in `tests/contracts/`.
 

@@ -17,5 +17,7 @@
 ## Outbound (`outbound/`)
 
 - `memory/` backs every port by default: `todos.py` (`MemoryTodoStore`, unit of work staging todos and events until commit), `cache.py` (`NullCache`), `jobs.py` (`InlineJobs`, runs a job when requested and hides other owners' jobs).
+- `sql/` (extra `postgres`): `base.py` (`Base`), `outbox.py` (`OutboxRow`, `QuarantineRow`), `unit_of_work.py` (`SQLUnitOfWork`: begins on enter, rolls back on exit unless committed, `stage()` writes an outbox row with the OpenTelemetry trace context), `todos.py` (`TodoRow`, `SQLTodoRepository`, `SQLTodoUnitOfWork`). Inserts use `ON CONFLICT DO NOTHING RETURNING`, replaces check the version in the `WHERE` clause, and every statement runs under `observe_database_operation`. `stage_events` is a constructor flag: staging happens only when an events component is configured (bootstrap sets it; always off until the events component exists). Rows are mapped through `to_domain()`; domain code never sees SQLAlchemy types.
 - A component adapter (database, cache, broker) gets its own package, imports its driver only there, and belongs to an extra. Client creation must not require a reachable server; an outage affects `/ready` only. Add its readiness check in `app.bootstrap`.
+- Test SQL adapters without a database against `tests/adapters/outbound/sql/fakes.py` (a recording session; statements are compiled for PostgreSQL and asserted), and against PostgreSQL in `tests/integration/`.
 - Behavior shared by every implementation of a port belongs in `tests/contracts/`; run it against each adapter.

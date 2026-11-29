@@ -37,6 +37,13 @@ Repository = "https://github.com/rwrotson/hex-template"
 Documentation = "https://rwrotson.github.io/hex-template"
 Changelog = "https://github.com/rwrotson/hex-template/blob/main/CHANGELOG.md"
 
+[project.optional-dependencies]
+postgres = [
+    "alembic>=1.20.0",
+    "psycopg[binary]>=3.3.6",
+    "sqlalchemy[asyncio]>=2.1.4",
+]
+
 [dependency-groups]
 dev = [
     "commitizen>=4.19.2",
@@ -116,7 +123,7 @@ fail_under = 95
 python_version = "3.14"
 mypy_path = "src"
 explicit_package_bases = true
-files = ["src", "tests", "docs"]
+files = ["src", "tests", "migrations", "docs"]
 exclude_gitignore = true
 strict = true
 disallow_any_unimported = true
@@ -200,6 +207,7 @@ select = [
     "D102",
     "D103"
 ]
+"migrations/**" = ["ERA"]
 "docs/**" = ["T20"]
 # Banned-API ownership: only these places may use the APIs banned below.
 "src/app/config/**" = ["TID251"]
@@ -266,6 +274,9 @@ forbidden_modules = [
     "prometheus_client",
     "opentelemetry",
     "uvicorn",
+    "sqlalchemy",
+    "psycopg",
+    "alembic",
 ]
 
 [[tool.importlinter.contracts]]
@@ -286,6 +297,9 @@ forbidden_modules = [
     "prometheus_client",
     "opentelemetry",
     "uvicorn",
+    "sqlalchemy",
+    "psycopg",
+    "alembic",
 ]
 
 [[tool.importlinter.contracts]]
@@ -341,6 +355,13 @@ layers = ["cache | jobs | todos"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
+name = "SQL adapter modules layers"
+type = "layers"
+containers = ["app.adapters.outbound.sql"]
+layers = ["todos", "unit_of_work", "outbox", "base"]
+exhaustive = true
+
+[[tool.importlinter.contracts]]
 name = "Application modules layers"
 type = "layers"
 containers = ["app.application"]
@@ -365,7 +386,7 @@ exhaustive = true
 name = "Bootstrap modules layers"
 type = "layers"
 containers = ["app.bootstrap"]
-layers = ["http", "ioc", "readiness"]
+layers = ["http", "ioc", "postgres", "readiness"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -404,6 +425,7 @@ forbidden_modules = [
     "filelock",
     "ghp_import",
     "google",
+    "greenlet",
     "griffe",
     "h11",
     "htmlmin",
@@ -414,6 +436,7 @@ forbidden_modules = [
     "jinja2",
     "jsmin",
     "librt",
+    "mako",
     "markdown",
     "markdown_it",
     "markupsafe",
@@ -433,6 +456,7 @@ forbidden_modules = [
     "platformdirs",
     "pluggy",
     "prompt_toolkit",
+    "psycopg_binary",
     "pydantic_core",
     "pygments",
     "pymdownx",
@@ -468,9 +492,14 @@ lint-imports = "lint-imports"
 typecheck = "mypy"
 test = "pytest --cov"
 test-fast = "pytest"
+migrate = "alembic upgrade head"
 docs = "properdocs serve"
 quick = ["lint", "lint-imports", "typecheck"]
 check = ["fmt-check", "lint", "lint-imports", "typecheck", "test"]
+
+[tool.poe.tasks.test-live]
+cmd = "pytest tests/integration --live -n 0 -p no:randomly"
+envfile = { optional = [".env"] }
 
 [tool.poe.tasks.audit]
 shell = """

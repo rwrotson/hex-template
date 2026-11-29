@@ -18,7 +18,9 @@ uv run poe serve
 uv run poe check            # fmt-check, lint, lint-imports, typecheck, test (95% branch coverage)
 uv run poe quick            # lint, lint-imports, typecheck (no formatting check or tests)
 uv run poe test-fast        # pytest without coverage, parallel, random order
+uv run poe test-live       # tests/integration (--live) against PostgreSQL; needs APP_POSTGRES__DSN
 uv run poe fmt              # ruff format . (rewrites files)
+uv run poe migrate          # alembic upgrade head
 uv run poe audit            # pip-audit over locked dependencies
 uv run --all-extras --group docs properdocs build --strict
 ```
@@ -34,8 +36,9 @@ If the default uv cache is not writable (for example, in an agent sandbox) and d
 - Run `uv run poe check` after application code changes. After documentation, `properdocs.yml`, or public docstring changes, also run `uv run --all-extras --group docs properdocs build --strict`.
 - The Claude Code hooks in `.claude/` run `ruff format` and `ruff check --fix` on the Python file just edited (an intentional edit) and, at Stop, run `poe quick` when Python files changed during the turn; they do not replace `poe check`.
 - Use non-rewriting checks (`poe fmt-check`, `poe lint`) for verification; run formatters or `--fix` only when intentionally editing files. Pre-commit's Ruff hooks rewrite files.
-- Report which checks ran, which were skipped, and why. `poe test-fast` is not the full CI suite: it skips coverage, and CI also runs the lowest-dependency job, package, docs, and container builds, and security scans.
+- Report which checks ran, which were skipped, and why. Without `APP_POSTGRES__DSN`, report integration tests as not run (they are collected only by `poe test-live`), not as verified. `poe test-fast` is not the full CI suite: it skips coverage, and CI also runs the lowest-dependency job, a migrated PostgreSQL integration job, package, docs, and container builds, and security scans.
 - When changing settings, endpoints, component extras, or deployment, update `.env.example`, README, and the docs.
+- Add an Alembic revision for every ORM schema change and verify it as described in the [migrations guide](docs/agents/migrations.md).
 
 ## Commit Handoff
 
@@ -48,7 +51,7 @@ If the default uv cache is not writable (for example, in an agent sandbox) and d
 ```
 bootstrap    src/app/bootstrap/          composition root: dishka providers, readiness checks, FastAPI factory
 adapters     src/app/adapters/inbound/   driving adapters (http/: routers, wire schemas, problem details, auth)
-             src/app/adapters/outbound/  driven adapters implementing ports (memory/)
+             src/app/adapters/outbound/  driven adapters implementing ports (memory/, sql/)
 application  src/app/application/        use cases, ports (Protocol interfaces), application errors
 domain       src/app/domain/             entities, rules, domain events, domain errors
 config       src/app/config/             Pydantic Settings and environment loading
@@ -67,7 +70,7 @@ Dependencies point inward: inbound adapters → application → domain ← outbo
 - Keep mutable settings and component state scoped to the application lifespan (the dishka container) or request. Tests must pass in random order without depending on process-wide state.
 - Expected failures raise a `DomainError` or `ApplicationError` subclass; `app/adapters/inbound/http/errors.py` renders them as RFC 9457 problem details with a `code`.
 - Use cases own transaction boundaries: they commit the unit of work; repositories never commit.
-- Tests never use the network.
+- Tests never use the network, except `tests/integration/` under `--live`, which connects to the PostgreSQL database named by `APP_POSTGRES__DSN`.
 - Every secret setting is a `SecretStr` and gets step-by-step instructions in a README "Credentials" section in the same change; secrets stay out of logs and reprs.
 - Code, docs, comments, and commit messages are in English.
 - Keep the user's `.env` and secrets untracked.
@@ -87,6 +90,7 @@ Dependencies point inward: inbound adapters → application → domain ← outbo
 | Working in `src/app/core/` (logging, metrics, tracing) | [Core guide](docs/agents/src/app/core.md) |
 | Working in `tests/` | [Test guide](docs/agents/tests.md) |
 | Working in `docs/`, `properdocs.yml`, or public docstrings | [Docs guide](docs/agents/docs.md) |
+| ORM models, `migrations/`, Alembic | [Migrations guide](docs/agents/migrations.md) |
 | Dependencies, extras, `pyproject.toml`, `uv.lock` | [Dependency guide](docs/agents/pyproject.md) |
 | CI, releases, Dependabot | [GitHub guide](docs/agents/github.md) |
 | Dockerfile, Compose, VPS deployment | [Deployment guide](docs/agents/deployment.md) |

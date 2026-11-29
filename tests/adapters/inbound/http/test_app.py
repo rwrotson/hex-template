@@ -2,9 +2,10 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.bootstrap.http import create_app
-from app.config import Settings
+from app.config import PostgresSettings, Settings
 
 
 def test_live(client: TestClient) -> None:
@@ -105,7 +106,14 @@ def test_docs_follow_environment(client: TestClient) -> None:
     }
 
     with TestClient(
-        create_app(Settings(environment="production")),
+        create_app(
+            Settings(
+                environment="production",
+                postgres=PostgresSettings(
+                    dsn=SecretStr("postgresql+psycopg://app:app@localhost/app")
+                ),
+            ),
+        ),
         base_url="http://localhost",
     ) as production:
         assert production.get("/docs").status_code == 404

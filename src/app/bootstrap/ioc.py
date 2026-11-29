@@ -19,7 +19,7 @@ from app.application.todos.use_cases import (
     ListTodos,
     RequestSummary,
 )
-from app.bootstrap.readiness import Readiness
+from app.bootstrap.readiness import Readiness, ReadinessChecks
 from app.config import Settings
 from app.domain.todos.model import Todo
 
@@ -36,11 +36,20 @@ class PlatformProvider(Provider):
             return LocalAuthenticator()
         return RejectingAuthenticator()
 
+    @provide(scope=Scope.APP)
+    def readiness_checks(self) -> ReadinessChecks:
+        """Check no dependency; component providers replace this with their checks."""
+        return ReadinessChecks(())
+
     @provide(scope=Scope.APP, provides=ReadinessProbe)
-    async def readiness(self, settings: Settings) -> AsyncIterator[Readiness]:
+    async def readiness(
+        self,
+        settings: Settings,
+        checks: ReadinessChecks,
+    ) -> AsyncIterator[Readiness]:
         """Check the configured dependencies; the in-memory defaults have none."""
         readiness = Readiness(
-            (),
+            checks,
             timeout=settings.readiness_timeout,
             cache_ttl=settings.readiness_cache_ttl,
         )
@@ -87,10 +96,17 @@ class TodosProvider(Provider):
 
 def make_container(settings: Settings, *extra: Provider) -> AsyncContainer:
     """Assemble the providers for `settings`; `extra` providers override earlier ones."""
+    components: list[Provider] = []
+    if settings.postgres is not None:
+        from app.bootstrap.postgres import PostgresProvider  # noqa: PLC0415 - lazy optional driver
+
+        components.append(PostgresProvider())
+
     return make_async_container(
         PlatformProvider(),
         MemoryTodosProvider(),
         TodosProvider(),
+        *components,
         *extra,
         context={Settings: settings},
     )

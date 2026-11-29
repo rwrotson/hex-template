@@ -7,11 +7,13 @@ cp .env.example .env
 docker compose -f compose.yml -f compose.dev.yml up --build
 ```
 
-The development stage installs all extras and the dev group, mounts `src/`, and reloads on code changes. It binds to host localhost. The default components are in memory, so no backing services are needed.
+The development stage installs all extras and the dev group, mounts `src/`, and reloads on code changes. It binds to host localhost. The default components are in memory, so no backing services are needed. `--profile postgres` also starts a PostgreSQL 18 container (`127.0.0.1:5432`, user, password and database `app`, data in the `postgres-data` volume). Inside the development container reach it as host `postgres`, for example `APP_POSTGRES__DSN=postgresql+psycopg://app:app@postgres:5432/app`; apply migrations with `docker compose -f compose.yml -f compose.dev.yml --profile postgres run --rm migrate`.
 
 ## Release and VPS
 
 The release workflow runs for a `v*` tag and can also be started manually. It first runs the full CI workflow (which smoke-tests the container by waiting for `200` on `/live`); on tags it checks that the tag matches the project version. It then scans the image with Trivy (CRITICAL/HIGH vulnerabilities that have a fix fail the release) and, on tags only, publishes a production image for `linux/amd64` and `linux/arm64` to `ghcr.io/OWNER/REPO` with the tags `X.Y.Z`, `X.Y`, `latest`, and `sha-…`, and deploys the ProperDocs site to GitHub Pages. Manual runs build and scan the image but neither push it nor deploy the docs. Set Pages Source to **GitHub Actions** and permit `v*` tags in the `github-pages` environment. GHCR permissions are granted to the release workflow through `GITHUB_TOKEN`. Set the repository variable `UV_SYNC_EXTRAS` to `--extra` flags before tagging when the production image needs optional components. The default image contains only core dependencies. If the image is private, authenticate Docker on the VPS before pulling.
+
+`APP_ENVIRONMENT=production` requires `APP_POSTGRES__DSN`, so set the repository variable `UV_SYNC_EXTRAS=--extra postgres` before tagging; the image then contains the driver, `alembic.ini` and `migrations/`. Apply migrations before starting (and after every upgrade) with the one-shot service `docker compose --profile migrate run --rm migrate`; `/ready` returns 503 until the schema exists, while `/live` and startup are unaffected. Provision the database and credentials outside Compose, as in the README "Credentials" section.
 
 On the VPS, place `compose.yml` and a private `.env` file in one directory. Set `IMAGE_REF` to the exact released image (for example `ghcr.io/OWNER/REPO:0.1.0`), `APP_ENVIRONMENT=production`, `APP_ALLOWED_HOSTS` to your public hostname, and any required service settings. Remove `APP_AUTH__DISABLED`: production settings reject it, and the application does not start. Then:
 

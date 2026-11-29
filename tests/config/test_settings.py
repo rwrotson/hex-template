@@ -4,12 +4,13 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
-from app.config import AuthSettings, Settings, load_settings
+from app.config import AuthSettings, PostgresSettings, Settings, load_settings
 from app.config.settings import env_fields
 
 ENV_EXAMPLE: Final[Path] = Path(__file__).parents[2] / ".env.example"
+DSN: Final[str] = "postgresql+psycopg://app:secret@localhost/app"
 
 
 def test_settings_use_code_defaults_and_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -39,20 +40,50 @@ def test_process_environment_overrides_dotenv(monkeypatch: pytest.MonkeyPatch) -
 
 def test_environment_derived_defaults() -> None:
     development = Settings()
-    production = Settings(environment="production")
+    production = Settings(environment="production", postgres=PostgresSettings(dsn=SecretStr(DSN)))
 
     assert development.resolved_log_format == "console"
     assert development.resolved_docs_enabled is True
     assert production.resolved_log_format == "json"
     assert production.resolved_docs_enabled is False
-    assert Settings(environment="production", docs_enabled=True).resolved_docs_enabled is True
+    assert production.model_copy(update={"docs_enabled": True}).resolved_docs_enabled is True
 
 
 def test_production_rejects_disabled_auth() -> None:
     with pytest.raises(ValidationError, match="APP_AUTH__DISABLED"):
-        Settings(environment="production", auth=AuthSettings(disabled=True))
+        Settings(
+            environment="production",
+            auth=AuthSettings(disabled=True),
+            postgres=PostgresSettings(dsn=SecretStr(DSN)),
+        )
 
     assert Settings(environment="development", auth=AuthSettings(disabled=True)).auth.disabled
+
+
+def test_production_requires_postgres() -> None:
+    with pytest.raises(ValidationError, match="APP_POSTGRES__DSN"):
+        Settings(environment="production")
+
+    assert Settings(environment="test").postgres is None
+
+
+def test_postgres_section_reads_nested_variables_and_hides_the_dsn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("APP_POSTGRES__DSN", DSN)
+    monkeypatch.setenv("APP_POSTGRES__POOL_SIZE", "7")
+
+    postgres = load_settings().postgres
+
+    assert postgres is not None
+    assert postgres.pool_size == 7
+    assert postgres.dsn.get_secret_value() == DSN
+    assert "secret" not in repr(postgres)
+
+
+def test_postgres_dsn_requires_the_psycopg_driver() -> None:
+    with pytest.raises(ValidationError, match=r"postgresql\+psycopg://"):
+        PostgresSettings(dsn=SecretStr("postgresql://app@localhost/app"))
 
 
 def test_env_example_documents_every_setting() -> None:

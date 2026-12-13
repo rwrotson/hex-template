@@ -97,7 +97,7 @@ services:
 
   # Single-node KRaft broker: localhost:9092 from the host, kafka:19092 from other containers.
   kafka:
-    image: apache/kafka:4.1.1
+    image: apache/kafka:4.3.1
     profiles: [kafka, full]
     environment:
       KAFKA_NODE_ID: "1"

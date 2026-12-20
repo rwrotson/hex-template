@@ -142,7 +142,7 @@ services:
   # Identity provider for JWT development: tokens are issued for http://localhost:8081/realms/app
   # and the realm in deploy/keycloak/realm.json is imported on start. Development only.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.4.0
+    image: quay.io/keycloak/keycloak:26.8.3
     profiles: [keycloak, full]
     command: ["start-dev", "--import-realm"]
     environment:

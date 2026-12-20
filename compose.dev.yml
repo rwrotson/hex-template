@@ -83,7 +83,7 @@ services:
       retries: 10
 
   mongodb:
-    image: mongo:8
+    image: mongo:9
     profiles: [mongodb, full]
     ports:
       - "127.0.0.1:27017:27017"
